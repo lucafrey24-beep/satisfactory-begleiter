@@ -9,25 +9,29 @@ Web-App, die neben Satisfactory läuft: Spielstand (`.sav`) hochladen, passende 
 
 Alles läuft im Browser, der Spielstand wird nirgendwohin hochgeladen.
 
-## Online stellen
+**Live:** https://lucafrey24-beep.github.io/satisfactory-begleiter/
 
-Settings → Pages → Branch `main`, Ordner `/docs` → Save. Danach läuft die App unter `https://lucafrey24-beep.github.io/satisfactory-begleiter/`.
+Auf dem Handy öffnen und „Zum Home-Bildschirm“ wählen, dann startet der Begleiter wie eine App, auch offline. Ziele und Auswertung liegen nur auf dem jeweiligen Gerät.
+
+## Veröffentlichen
+
+Einmalig: Settings > Pages > Branch `main`, Ordner `/ (root)`. Danach reicht ein Push nach `main`. Bei jeder Änderung `CACHE` in `sw.js` erhöhen.
 
 ## Lokal starten
 
 ```sh
-cd docs && python3 -m http.server 8000
+python3 -m http.server 8000
 ```
 
 ## Aufbau
 
 | Datei | Aufgabe |
 |---|---|
-| `docs/app.js` | Oberfläche |
-| `docs/core.js` | Auswertung: Bilanz, Standorte, Engpässe, Ziele |
-| `docs/planner.js` | Rechenkern des Planers (dualer Simplex) |
-| `docs/extract.js`, `docs/worker.js` | Spielstand auslesen |
-| `docs/data.json` | Spieldaten, erzeugt mit `tools/build_data.py` |
+| `js/app.js` | Oberfläche |
+| `js/core.js` | Auswertung: Bilanz, Standorte, Engpässe, Ziele |
+| `js/planner.js` | Rechenkern des Planers (dualer Simplex) |
+| `js/extract.js`, `js/worker.js` | Spielstand auslesen |
+| `js/data.json` | Spieldaten, erzeugt mit `tools/build_data.py` |
 
 `npm test` prüft Rechenkern und Auswertung.
 

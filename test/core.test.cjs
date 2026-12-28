@@ -1,6 +1,6 @@
 // Prüft die Auswertung am eingebauten Beispiel-Spielstand
 const assert = require('assert'), fs = require('fs'), path = require('path');
-const D = path.join(__dirname, '../docs/'), C = require(D + 'core.js'), demo = require(D + 'demo.js')();
+const D = path.join(__dirname, '../js/'), C = require(D + 'core.js'), demo = require(D + 'demo.js')();
 const GD = JSON.parse(fs.readFileSync(D + 'data.json', 'utf8'));
 for (const m of demo.machines) if (m[0] === 'p') assert(GD.recipes[m[5]], 'unbekanntes Rezept ' + m[5]); else assert(GD.items[m[5]], 'unbekanntes Teil ' + m[5]);
 for (const p of C.PHASES.slice(1)) for (const i in p.c) assert(GD.items[i], i);

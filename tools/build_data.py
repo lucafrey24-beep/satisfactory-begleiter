@@ -1,4 +1,4 @@
-"""Erzeugt docs/data.json aus der data1.0.json von SatisfactoryTools (MIT, https://github.com/greeny/SatisfactoryTools).
+"""Erzeugt js/data.json aus der data1.0.json von SatisfactoryTools (MIT, https://github.com/greeny/SatisfactoryTools).
 Aufruf: python3 tools/build_data.py <pfad/zu/data1.0.json>"""
 import json, re, sys
 d = json.load(open(sys.argv[1]))
@@ -42,5 +42,5 @@ for b in B.values():
     p = b['metadata'].get('powerConsumption') or 0
     if p or b['metadata'].get('manufacturingSpeed') or 'Generator' in b['className']: out['bld'][sh(b['className'])] = {'n': b['name'], 'mw': p}
 out['bld']['GeneratorGeoThermal'] = {'n': 'Geothermal Generator', 'mw': 0}
-json.dump(out, open('docs/data.json', 'w'), ensure_ascii=False, separators=(',', ':'))
+json.dump(out, open('js/data.json', 'w'), ensure_ascii=False, separators=(',', ':'))
 print({k: len(v) for k, v in out.items()})

@@ -1,7 +1,7 @@
 (async () => {
   const $ = s => document.querySelector(s), esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
   const nf = (x, d = 0) => (+x || 0).toLocaleString('de-DE', { maximumFractionDigits: d }), r1 = x => nf(x, Math.abs(x) < 10 ? 2 : 1);
-  const GD = await (await fetch('data.json')).json(), KEY = 'satisfactory-begleiter';
+  const GD = await (await fetch('js/data.json')).json(), KEY = 'satisfactory-begleiter';
   const fresh = () => ({ v: 1, at: 0, sum: null, goals: [], plan: { t: [], alt: true, reuse: true, mode: 'mix', clock: 1, built: {} }, names: {}, pur: {}, site: {}, hours: 5, tr: { item: 'IronPlate', rate: 240, min: 6, kind: 'wagon' } });
   let S = fresh(), A, G, tip = 0, filter = 'alle', q = '', open = '', undo = null, cloud = null;
   try { const x = JSON.parse(localStorage.getItem(KEY)); if (x?.v === 1) S = { ...S, ...x }; } catch {}
@@ -214,15 +214,15 @@
   async function read(buf, name, prog) {
     try {
       return await new Promise((ok, no) => {
-        const w = new Worker('worker.js'), end = (f, v) => { w.terminate(); f(v); };
+        const w = new Worker('js/worker.js'), end = (f, v) => { w.terminate(); f(v); };
         w.onmessage = ({ data: d }) => { if (d.p !== undefined) prog(d.p); if (d.sum) end(ok, d.sum); if (d.err) end(no, Object.assign(new Error(d.err), { parse: 1 })); };
         w.onerror = e => end(no, new Error(e.message || 'Worker blockiert'));
         w.postMessage({ buf, name, GD });
       });
     } catch (e) { // Worker blockiert: im Fenster lesen, die Seite steht dabei kurz
       if (e.parse) throw e;
-      if (!window.SFP) await script('parser.js');
-      if (!window.ExtractLoaded) { await script('extract.js'); window.ExtractLoaded = 1; }
+      if (!window.SFP) await script('js/parser.js');
+      if (!window.ExtractLoaded) { await script('js/extract.js'); window.ExtractLoaded = 1; }
       await new Promise(r => setTimeout(r, 50));
       return Extract.run(SFP.Parser.ParseSave(name, buf), GD);
     }
@@ -245,4 +245,5 @@
 
   calc(); render(); new ResizeObserver(map).observe($('#map')); document.fonts?.ready.then(map); sync();
   if ($('#file').files[0]) load($('#file').files[0]);
+  if (location.hostname.endsWith('.github.io') || location.hostname === 'localhost') navigator.serviceWorker?.register('sw.js').catch(() => {}); // offline nutzbar
 })();

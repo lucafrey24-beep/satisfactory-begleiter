@@ -1,5 +1,5 @@
 const assert = require('assert');
-const P = require('../docs/planner.js');
+const P = require('../js/planner.js');
 // Handgetippte Rezepte aus dem Spiel, unabhängig von den Spieldaten
 const recipes = {
   IronIngot: { t: 2, i: { OreIron: 1 }, o: { IronIngot: 1 }, m: 'Smelter', mw: 4 },
