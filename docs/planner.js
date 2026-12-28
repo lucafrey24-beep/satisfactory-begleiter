@@ -84,6 +84,17 @@ const Planner = (() => {
     return out;
   }
 
+  // Baureihenfolge: jedes Teil nach seinen Zutaten (Kreisläufe werden an beliebiger Stelle geöffnet)
+  function order(steps) {
+    const left = [...steps], out = [];
+    while (left.length) {
+      let k = left.findIndex(s => !left.some(o => o !== s && Object.keys(o.out).some(i => i in s.in)));
+      if (k < 0) k = 0;
+      out.push(...left.splice(k, 1));
+    }
+    return out;
+  }
+
   // Ganze Maschinen und Takt, damit genau die nötige Menge herauskommt
   function machines(n, maxClock = 1) {
     const count = Math.max(1, Math.ceil(n / maxClock - 1e-6));
@@ -91,10 +102,6 @@ const Planner = (() => {
   }
   const power = (mw, count, clock) => mw * count * clock ** 1.321929;
 
-  // Transport: Fassungsvermögen je Fahrt in Stapeln
-  const CARGO = { wagon: 32, drone: 9, truck: 48, tractor: 25 };
-  const trips = (kind, stack, perMin, roundMin) => perMin * roundMin / (CARGO[kind] * stack);
-
-  return { solve, plan, machines, power, trips };
+  return { solve, plan, order, machines, power };
 })();
 if (typeof module !== 'undefined') module.exports = Planner;

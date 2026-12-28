@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Satisfactory Begleiter</title>
+<meta name="claude:search" content="Begleit-App für das Fabrikspiel Satisfactory. Man lädt einen Spielstand (.sav) hoch, wählt daraus abgeleitete Ziele, plant Produktion, sieht Standorte und Engpässe auf einer Karte und prüft Strom und Transport. Schwarz-grüne Oberfläche mit weißer Schrift und einer kleinen Schraubenfigur namens Bolzen. Auch: Produktionsrechner, Savegame-Analyse, Factory Planner.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M9 3h14l7 13-7 13H9L2 16z' fill='%233c7a0c'/%3E%3Ccircle cx='16' cy='16' r='6' fill='%23fff'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@600;700&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="bar">
+    <strong class="logo">Satisfactory Begleiter</strong>
+    <span id="saveinfo"></span>
+    <label class="btn light" for="file">Spielstand laden</label><input type="file" id="file" accept=".sav" class="vh">
+  </div>
+  <div id="load" hidden><div id="loadbar"></div><span id="loadtext"></span></div>
+</header>
+<section class="hero">
+  <div class="talk">
+    <svg id="bolzen" viewBox="0 0 150 190" role="img" aria-label="Bolzen, dein Begleiter">
+      <ellipse cx="75" cy="182" rx="46" ry="6" fill="#1d4204"/>
+      <path d="M46 150v22h20v-22zM84 150v22h20v-22z" fill="#1b1f1b"/><path d="M40 168h28v10H40zM82 168h28v10H82z" fill="#0b0d0b"/>
+      <path d="M38 78h74v78H38z" fill="#d9ded6"/><path d="M90 78h22v78H90z" fill="#aab3a5"/>
+      <path d="M38 92l74-8v8l-74 8zM38 110l74-8v8l-74 8zM38 128l74-8v8l-74 8zM38 146l74-8v8l-74 8z" fill="#7d8778"/>
+      <path d="M20 26 42 8h66l22 18v40l-22 16H42L20 66z" fill="#f4f6f2"/><path d="M108 8l22 18v40l-22 16z" fill="#b6bfb1"/><path d="M42 8h66l-6 8H48z" fill="#fff"/>
+      <rect x="36" y="30" width="72" height="34" rx="17" fill="#0b0d0b"/><g id="auge"><circle cx="72" cy="47" r="11" fill="#9be22d"/><circle cx="68" cy="43" r="3.5" fill="#fff"/></g>
+      <path d="M38 96c-20 2-26 16-24 32" fill="none" stroke="#1b1f1b" stroke-width="9" stroke-linecap="round"/><path d="M112 96c18-4 24-20 22-34" fill="none" stroke="#1b1f1b" stroke-width="9" stroke-linecap="round"/>
+      <circle cx="14" cy="130" r="8" fill="#f4f6f2"/><circle cx="134" cy="58" r="8" fill="#f4f6f2"/>
+    </svg>
+    <div class="say" id="say" aria-live="polite"></div>
+  </div>
+  <div class="mapbox"><canvas id="map" role="img" aria-label="Karte deiner Maschinen"></canvas><p id="mapkey"><i class="ok"></i>läuft <i class="mid"></i>gedrosselt <i class="bad"></i>steht oder wartet</p></div>
+</section>
+<nav id="tabs" class="scroll" aria-label="Bereiche"><a href="#ziele">Ziele</a><a href="#planer">Planer</a><a href="#fabrik">Fabrik</a><a href="#strom">Strom und Transport</a><a href="#spielstand">Spielstand</a></nav>
+<main id="main"></main>
+<datalist id="itemlist"></datalist>
+<footer>Inoffizielles Fanprojekt, nicht mit Coffee Stain Studios verbunden. Spieldaten: SatisfactoryTools (Stand 1.0). Dein Spielstand wird nur in deinem Browser gelesen.</footer>
+<script src="planner.js"></script><script src="core.js"></script><script src="demo.js"></script><script src="app.js"></script>
+</body>
+</html>

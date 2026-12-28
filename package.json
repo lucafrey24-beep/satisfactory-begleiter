@@ -4,6 +4,6 @@
   "private": true,
   "description": "Begleit-App für Satisfactory: Spielstand hochladen, Ziele wählen, Produktion planen",
   "scripts": {
-    "test": "node test/planner.test.cjs"
+    "test": "node test/planner.test.cjs && node test/core.test.cjs"
   }
 }

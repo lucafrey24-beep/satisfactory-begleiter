@@ -1,5 +1,5 @@
 const assert = require('assert');
-const P = require('../site/planner.js');
+const P = require('../docs/planner.js');
 // Handgetippte Rezepte aus dem Spiel, unabhängig von den Spieldaten
 const recipes = {
   IronIngot: { t: 2, i: { OreIron: 1 }, o: { IronIngot: 1 }, m: 'Smelter', mw: 4 },
@@ -28,5 +28,6 @@ near(r.missing.Motor, 5);
 
 assert.deepStrictEqual(P.machines(1.5), { count: 2, clock: 0.75 });
 near(P.power(4, 1, 2.5), 13.43, 0.01);
-near(P.trips('wagon', 100, 480, 10), 1.5);
+const seq = P.order(P.plan({ recipes, targets: { RIP: 5 }, rawCost }).steps).map(s => s.id);
+assert(seq.indexOf('IronIngot') < seq.indexOf('IronRod') && seq.indexOf('IronRod') < seq.indexOf('Screw') && seq.at(-1) === 'RIP', seq.join());
 console.log('Planer: alle Tests bestanden');
