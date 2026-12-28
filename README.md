@@ -1,11 +1,11 @@
 # Satisfactory Begleiter
 
-Web-App, die neben Satisfactory läuft: Spielstand (`.sav`) hochladen, passende Ziele auswählen, Produktion planen.
+Web-App, die neben Satisfactory läuft: Spielstand (`.sav`) laden, Ziel wählen, Schritt für Schritt ans Ziel.
 
-- **Ziele** aus dem Spielstand: Weltraumaufzug, Meilensteine, Engpässe, Strom, fehlende Automatisierung, MAM. Nach dem nächsten Upload erkennt die App, was erledigt ist.
-- **Planer** nur mit freigeschalteten Rezepten, auf Wunsch mit deinem vorhandenen Überschuss.
-- **Fabrik** mit Karte, Standorten, Ursachen für Stillstand und Bilanz je Teil.
-- **Strom und Transport**: Netzlast, Generatoren, Züge, Drohnen, Lkw.
+- **Weg:** Aus dem Spielstand und deinem Ziel entsteht eine Reihenfolge: was automatisieren, was freischalten, was abliefern. Nach dem nächsten Laden rücken die Schritte weiter.
+- **Planer:** rechnet nur mit freigeschalteten Rezepten, auf Wunsch mit deinem vorhandenen Überschuss.
+- **Fabrik:** Karte, Engpässe mit Ursache, Standorte, Bilanz je Teil.
+- **Strom:** Netzreserve, Generatoren, Züge, Drohnen, Lkw.
 
 Alles läuft im Browser, der Spielstand wird nirgendwohin hochgeladen.
 
@@ -23,12 +23,16 @@ Einmalig: Settings > Pages > Branch `main`, Ordner `/ (root)`. Danach reicht ein
 python3 -m http.server 8000
 ```
 
+## Gestaltung
+
+Designsystem „Luca & Claude“: Roboto, fast schwarzer Grund, HGS-Grün `#00703a` als Fläche, Mint `#5fe39a` für Kennzahlen, Bernstein nur für Warnungen. Rauten und Gate-Linie stammen aus der PEP-Demo, Tab-Leiste, Sheets und Rückgängig-Hinweise aus SATZ und PFAD. Bewegung: 150 bis 250 ms, Ausblenden 20 % kürzer, kein Federn.
+
 ## Aufbau
 
 | Datei | Aufgabe |
 |---|---|
 | `js/app.js` | Oberfläche |
-| `js/core.js` | Auswertung: Bilanz, Standorte, Engpässe, Ziele |
+| `js/core.js` | Auswertung: Bilanz, Standorte, Engpässe, Ziele, Weg (`route`) |
 | `js/planner.js` | Rechenkern des Planers (dualer Simplex) |
 | `js/extract.js`, `js/worker.js` | Spielstand auslesen |
 | `js/data.json` | Spieldaten, erzeugt mit `tools/build_data.py` |

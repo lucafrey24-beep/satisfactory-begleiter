@@ -1,9 +1,10 @@
 (async () => {
+  const VERSION = '2.0.0';
   const $ = s => document.querySelector(s), esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-  const nf = (x, d = 0) => (+x || 0).toLocaleString('de-DE', { maximumFractionDigits: d }), r1 = x => nf(x, Math.abs(x) < 10 ? 2 : 1);
+  const nf = (x, d = 0) => (+x || 0).toLocaleString('de-DE', { maximumFractionDigits: d }), r1 = x => nf(x, Math.abs(x) < 10 ? 2 : 1), pct = p => nf(Math.floor((p || 0) * 100)) + ' %';
   const GD = await (await fetch('js/data.json')).json(), KEY = 'satisfactory-begleiter';
-  const fresh = () => ({ v: 1, at: 0, sum: null, goals: [], plan: { t: [], alt: true, reuse: true, mode: 'mix', clock: 1, built: {} }, names: {}, pur: {}, site: {}, hours: 5, tr: { item: 'IronPlate', rate: 240, min: 6, kind: 'wagon' } });
-  let S = fresh(), A, G, tip = 0, filter = 'alle', q = '', open = '', undo = null, cloud = null;
+  const fresh = () => ({ v: 1, at: 0, sum: null, demo: false, main: null, goals: [], tick: {}, plan: { t: [], alt: true, reuse: true, mode: 'mix', clock: 1, built: {} }, names: {}, pur: {}, site: {}, hours: 5, tr: { item: 'IronPlate', rate: 240, min: 6, kind: 'wagon' } });
+  let S = fresh(), A, G, R, cloud = null, open = null, seg = { fabrik: 'jam', strom: 'netz', ziel: 'aufzug' }, q = '', lastView = '';
   try { const x = JSON.parse(localStorage.getItem(KEY)); if (x?.v === 1) S = { ...S, ...x }; } catch {}
 
   // ---------- Speichern: im Browser, in der Claude-Version zusätzlich geräteübergreifend ----------
@@ -16,83 +17,71 @@
     try {
       const [db, user] = await Promise.all([window.claude?.use?.('db'), window.claude?.use?.('user')]), id = await user?.id?.();
       if (!db || !id) return;
-      const doc = db.doc(`data/users/${id}/state`), snap = await doc.get(); cloud = doc; $('footer').append(' Auswertung und Ziele werden in deinem Claude-Konto gespeichert, damit du sie auf jedem Gerät siehst.');
+      const doc = db.doc(`data/users/${id}/state`), snap = await doc.get(); cloud = doc;
       if (snap.exists && snap.data().at > S.at) { S = { ...fresh(), ...JSON.parse(await unzip(snap.data().z)) }; try { localStorage.setItem(KEY, JSON.stringify(S)); } catch {} calc(); render(); } else if (S.at && !(snap.exists && snap.data().at === S.at)) push();
     } catch {}
   }
 
-  // ---------- Namen ----------
+  // ---------- Namen und Texte ----------
   const nm = i => S.names[i] || GD.items[i]?.n || i, rn = r => S.names['R:' + r] || GD.recipes[r]?.n || r, bn = b => S.names['B:' + b] || GD.bld[b]?.n || b;
-  const byName = t => { t = t.trim().toLowerCase(); return Object.keys(GD.items).find(i => nm(i).toLowerCase() === t) || Object.keys(GD.items).find(i => GD.items[i].n.toLowerCase() === t); };
-  const unit = i => GD.items[i]?.l ? ' m³' : '';
-  const title = g => g.type === 'automatisieren' ? nm(g.item) + ' automatisieren' : g.type === 'engpass' ? { none: 'Fehlt ganz: ', way: 'Kommt nicht an: ', few: 'Zu wenig: ' }[g.jam?.k || g.id.split(':')[1]] + nm(g.item) : g.type === 'eigen' ? `${nm(g.item)}: ${nf(g.rate, 1)}${unit(g.item)} pro Minute` : g.title;
-  const jamText = j => ({ none: `Keine laufende Maschine stellt ${nm(j.item)} her.`, way: `${nm(j.item)} wird hergestellt, kommt aber nicht überall an. Prüf Bänder, Splitter und volle Ausgänge.`, few: j.gap > .05 ? `Unter Volllast fehlen ${r1(j.gap)}${unit(j.item)} pro Minute.` : `Es wird nur so viel ${nm(j.item)} hergestellt, wie verbraucht wird. Jeder Aussetzer fehlt sofort.` })[j.k] + (j.k === 'way' && A.bal[j.item].cm - A.bal[j.item].pm > 1 ? ` Unter Volllast fehlen zusätzlich ${r1(A.bal[j.item].cm - A.bal[j.item].pm)}${unit(j.item)} pro Minute.` : '') + ` ${mc(j.n)} ${j.n > 1 ? 'warten' : 'wartet'}.`;
-  const mc = n => nf(n) + (n === 1 ? ' Maschine' : ' Maschinen');
-  const siteName = s => { const k = Object.keys(S.site).find(k => { const [x, y] = k.split('_').map(Number); return Math.hypot(x - s.x, y - s.y) < 120; }); return k ? S.site[k] : s.gen ? 'Kraftwerk' : s.outs[0] ? nm(s.outs[0]) + '-Werk' : 'Außenposten'; };
-  const unlockedBy = i => GD.ms.find(m => m.r.some(r => GD.recipes[r].o[i] && !GD.recipes[r].a)) || GD.mam.find(m => m.r.some(r => GD.recipes[r].o[i]));
+  const unit = i => GD.items[i]?.l ? ' m³' : '', mc = n => nf(n) + (n === 1 ? ' Maschine' : ' Maschinen');
+  const ICON = { SmelterMk1: 'smelter', FoundryMk1: 'foundry', ConstructorMk1: 'constructor', AssemblerMk1: 'assembler', ManufacturerMk1: 'manufacturer', GeneratorCoal: 'coal', GeneratorFuel: 'fuel', GeneratorNuclear: 'nuclear', WaterPump: 'pump', OilPump: 'pump' };
+  const ic = k => `<svg class="ic" aria-hidden="true"><use href="#ic-${ICON[k] || (/^Miner/.test(k) ? 'miner' : /Biomass/.test(k) ? 'biomass' : 'refinery')}"/></svg>`;
+  const jamHead = j => ({ none: `${nm(j.item)} fehlt ganz`, way: `${nm(j.item)} kommt nicht an`, few: `Zu wenig ${nm(j.item)}` })[j.k];
+  const jamText = j => ({ none: 'Keine laufende Maschine stellt dieses Teil her.', way: 'Das Teil wird hergestellt, kommt aber nicht überall an. Prüf Bänder, Splitter und volle Ausgänge.', few: j.gap > .05 ? `Unter Volllast fehlen ${r1(j.gap)}${unit(j.item)} pro Minute.` : 'Hergestellt wird genau so viel, wie verbraucht wird. Jeder Aussetzer fehlt sofort.' })[j.k];
+  const title = g => g.type === 'automatisieren' ? nm(g.item) : g.type === 'eigen' ? `${r1(g.rate)} ${nm(g.item)} pro Minute` : g.type === 'aufzug' ? `Phase ${g.id.split(':')[1]}: ${Core.PHASES[+g.id.split(':')[1]].n}` : g.title.replace(/^Tier \d: |^MAM: /, '');
+  const siteName = s => { const k = Object.keys(S.site).find(k => { const [x, y] = k.split('_').map(Number); return Math.hypot(x - s.x, y - s.y) < 120; }); return k ? S.site[k] : s.gen ? 'Kraftwerk' : s.outs[0] ? (s.outs[0] in Core.rawCost ? 'Rohstoffe: ' + s.outs.slice(0, 2).map(nm).join(', ') : nm(s.outs[0])) : 'Außenposten'; };
+  const pos = s => `${nf(Math.abs(s.x))} m ${s.x < 0 ? 'West' : 'Ost'}, ${nf(Math.abs(s.y))} m ${s.y < 0 ? 'Nord' : 'Süd'}`;
 
-  const sum = () => S.sum || demoData, demoData = demoSave();
-  function calc() { A = Core.analyze(GD, sum(), S.pur); G = Core.goals(GD, sum(), A); $('#itemlist').innerHTML = Object.keys(GD.items).map(nm).sort((a, b) => a.localeCompare(b, 'de')).map(n => `<option value="${esc(n)}">`).join(''); }
+  const demoData = demoSave(), sum = () => S.sum || demoData, has = () => !!S.sum || S.demo;
+  const keep = g => ({ id: g.id, type: g.type, title: g.title, item: g.item, rate: g.rate, why: g.why });
+  function calc() {
+    A = Core.analyze(GD, sum(), S.pur); G = Core.goals(GD, sum(), A);
+    const ok = S.main && !Core.isDone(GD, sum(), A, S.main) && (S.main.type === 'eigen' || G.some(g => g.id === S.main.id));
+    const g = ok ? S.main : keep(G.find(g => g.type === 'aufzug') || G.find(g => g.type === 'meilenstein') || G[0] || { id: 'own:IronPlate', type: 'eigen', item: 'IronPlate', rate: 60 });
+    S.main = g; R = Core.route(GD, sum(), A, live(g));
+  }
   const live = g => G.find(x => x.id === g.id) || g;
+  const progress = g => { const l = live(g); return l.parts ? l.p : g.type === 'eigen' || g.type === 'automatisieren' ? Math.min(1, (A.bal[g.item]?.pm || 0) / (g.rate || 5)) : l.p || 0; };
+  const nice = x => x <= 0 ? 5 : x < .5 ? Math.ceil(x * 10) / 10 : Math.ceil(x * 2) / 2;
+  const waiting = () => sum().machines.filter(m => m[10] === 1).length;
 
-  // ---------- Kopf ----------
-  function head() {
-    const s = sum(), h = Math.floor(s.sec / 3600);
-    $('#saveinfo').textContent = s.demo ? 'Beispieldaten, noch kein eigener Spielstand' : `${s.name}, ${nf(h)} Std. gespielt, Stand ${new Date(s.date).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' })}`;
-    const ad = Core.advice(GD, s, A, G), a = ad[tip % Math.max(1, ad.length)];
-    if (!a) { $('#say').innerHTML = '<h1>Alles läuft.</h1><p>Such dir unter Ziele etwas Neues aus.</p>'; return; }
-    const g = a.g && G.find(x => x.id === a.g), h1 = a.jam ? title({ type: 'engpass', id: '', item: a.jam.item, jam: a.jam }) : a.auto ? nm(a.auto) + ' automatisieren' : a.h;
-    const t = a.jam ? jamText(a.jam) : a.auto ? a.t[0].toUpperCase() + a.t.slice(1) + '.' : a.t;
-    $('#say').innerHTML = `<h1>${esc(h1)}</h1><p>${esc(t)}</p><div class="row">${g ? `<button data-a="goal" data-v="${esc(g.id)}" class="${S.goals.some(x => x.id === g.id) ? 'on' : ''}">${S.goals.some(x => x.id === g.id) ? 'Ist dein Ziel' : 'Als Ziel wählen'}</button>` : ''}${ad.length > 1 ? `<button data-a="tip">Nächster Tipp (${tip % ad.length + 1}/${ad.length})</button>` : ''}</div>`;
-  }
-
-  // ---------- Karte ----------
-  let hit = [];
-  function map() {
-    const c = $('#map'), W = c.clientWidth, H = c.clientHeight, d = devicePixelRatio || 1; c.width = W * d; c.height = H * d;
-    const x = c.getContext('2d'); x.scale(d, d); hit = [];
-    const M = sum().machines, P = sum().players;
-    if (!M.length) { x.fillStyle = '#fff'; x.font = '16px Barlow,sans-serif'; x.fillText('Noch keine Maschinen gebaut.', 16, 32); return; }
-    const xs = M.map(m => m[2]), ys = M.map(m => m[3]), min = a => a.reduce((p, v) => Math.min(p, v)), max = a => a.reduce((p, v) => Math.max(p, v));
-    const x0 = min(xs), x1 = max(xs), y0 = min(ys), y1 = max(ys), k = Math.min((W - 70) / Math.max(200, x1 - x0), (H - 90) / Math.max(200, y1 - y0));
-    const X = v => W / 2 + (v - (x0 + x1) / 2) * k, Y = v => H / 2 + (v - (y0 + y1) / 2) * k;
-    const st = [100, 250, 500, 1000, 2000].find(s => s * k > 55) || 2000; x.strokeStyle = '#1c221b'; x.beginPath();
-    for (let v = Math.floor((x0 - W / k) / st) * st; X(v) < W; v += st) { x.moveTo(X(v), 0); x.lineTo(X(v), H); } for (let v = Math.floor((y0 - H / k) / st) * st; Y(v) < H; v += st) { x.moveTo(0, Y(v)); x.lineTo(W, Y(v)); } x.stroke();
-    const z = Math.max(3, Math.min(9, k * 9));
-    for (const m of M) { x.fillStyle = m[10] === 0 ? '#9be22d' : m[10] === 2 ? '#fff' : '#ff7a4d'; x.fillRect(X(m[2]) - z / 2, Y(m[3]) - z / 2, z - .5, z - .5); }
-    x.font = '600 14px Barlow,sans-serif'; const used = [[0, H - 34, 340, 34]];
-    for (const s of A.sites) {
-      const t = siteName(s), w = x.measureText(t).width + 12, sx = X(s.x), top = Y(min(s.ms.map(m => m[3]))) - 26, bx = Math.max(4, Math.min(W - w - 4, sx - w / 2)), by = Math.max(4, top);
-      hit.push([sx, Y(s.y), s.id]); if (s.n < 3 || used.some(([a, b, e, f]) => bx < a + e && bx + w > a && by < b + f && by + 22 > b)) continue;
-      used.push([bx, by, w, 22]); x.fillStyle = '#0b0d0bdd'; x.fillRect(bx, by, w, 22); x.fillStyle = '#fff'; x.fillText(t, bx + 6, by + 16);
+  // ---------- Weg ----------
+  const partRow = p => { const min = p.rate > .01 ? p.left / p.rate : 0; return `<div class="pt"><span>${esc(nm(p.item))}</span><span class="n">${nf(p.need - p.left)} / ${nf(p.need)}</span><div class="track"><i style="width:${(p.need - p.left) / p.need * 100}%"></i></div>${p.left ? `<small>${p.rate > .01 ? `${r1(p.rate)} pro Minute übrig, fertig in ${min > 90 ? nf(min / 60, 1) + ' Std.' : nf(Math.ceil(min)) + ' Min.'}` : p.made ? 'Wird hergestellt, aber komplett weiterverbraucht' : 'Noch keine Produktion'}</small>` : ''}</div>`; };
+  function stepHtml(x, i, first) {
+    const on = !!S.tick[x.id], isOpen = !on && (open === x.id || (first && open === null)), left = x.parts?.filter(p => p.left) || [];
+    const h = { auto: () => `${nm(x.item)} ${x.more ? 'ausbauen' : 'automatisieren'}`, ms: () => x.m.n, mam: () => x.m.n, deliver: () => 'Weltraumaufzug beliefern', power: () => 'Stromnetz ausbauen', fix: () => jamHead(x.jam) }[x.k]();
+    const s = { auto: () => x.need ? `${nf(x.need)} Stück nötig${x.with.length ? `, dazu ${x.with.map(nm).join(', ')}` : ''}` : x.with.length ? `Dazu ${x.with.map(nm).join(', ')}` : 'Dauerhaft herstellen', ms: () => (x.m.t ? `Meilenstein, Tier ${x.m.t}` : 'HUB-Ausbau') + (left.length ? '' : ', alles liegt bereit'), mam: () => 'Forschung im MAM' + (left.length ? '' : ', alles liegt bereit'), deliver: () => left.length ? `${left.length} von ${x.parts.length} Projektteilen fehlen` : 'Alles bereit zum Abliefern', power: () => `${nf(A.net.cap)} MW Leistung, ${nf(A.net.max)} MW Volllast`, fix: () => `${mc(x.jam.n)} ${x.jam.n > 1 ? 'warten' : 'wartet'}` }[x.k]();
+    let b = '';
+    if (isOpen) {
+      if (x.k === 'auto') {
+        const rate = suggest(x);
+        b = `${x.need ? `<div class="sec"><span class="m">Fertig in</span><div class="seg ${first ? 'in' : ''}" role="group">${[2, 5, 10, 20].map(v => `<button data-a="hours" data-v="${v}" aria-pressed="${S.hours === v}">${v} Std.</button>`).join('')}</div></div>` : ''}
+          ${x.tight.length ? `<div class="sec"><span class="m">Reicht jetzt schon nicht, vorher ausbauen:</span><div class="chips">${x.tight.slice(0, 5).map(i => `<button class="chip y tap" data-a="planItem" data-v="${esc(i)}">${esc(nm(i))}</button>`).join('')}</div></div>` : ''}
+          <button class="btn p" data-a="planStep" data-v="${esc(x.id)}">Plan für ${r1(rate)} pro Minute</button>`;
+      } else if (x.parts) b = `<div>${x.parts.map(partRow).join('')}</div>${x.m?.u.length ? `<small>Bringt ${x.m.u.slice(0, 6).map(esc).join(', ')}</small>` : ''}${left.length ? '' : '<p>Alles liegt im Lager oder in deinem Inventar.</p>'}`;
+      else if (x.k === 'power') b = '<a class="btn p" href="#strom">Generatoren rechnen</a>';
+      else b = `<p>${esc(jamText(x.jam))}</p><button class="btn p" data-a="planItem" data-v="${esc(x.jam.item)}">Plan für mehr ${esc(nm(x.jam.item))}</button>`;
     }
-    for (const p of P) { x.strokeStyle = '#fff'; x.lineWidth = 2; x.beginPath(); x.arc(X(p[0]), Y(p[1]), 7, 0, 7); x.stroke(); }
-    x.fillStyle = '#b9c3b5'; x.font = '13px Barlow,sans-serif'; x.textAlign = 'right'; x.fillText(`1 Kästchen = ${nf(st)} m${W > 460 ? ', Norden oben' : ''}`, W - 12, W > 620 ? H - 14 : 18);
+    return `<li class="st${isOpen ? ' open' : ''}${first ? ' first' : ''}${on ? ' tick' : ''}"><label class="hit"><input type="checkbox" class="d${first ? ' now' : ''}" data-a="tick" data-v="${esc(x.id)}"${on ? ' checked' : ''} aria-label="${esc(h)} erledigt"></label><div><button class="sh" data-a="open" data-v="${esc(x.id)}" aria-expanded="${isOpen}"><h3>${esc(h)}</h3><small>${esc(s)}</small>${x.parts && !on ? `<span class="pc n">${pct(x.p)}</span>` : ''}</button>${b ? `<div class="bd">${b}</div>` : ''}</div></li>`;
   }
-
-  // ---------- Ziele ----------
-  function partRows(ps) {
-    return ps.map(p => { const lock = !A.makes.has(p.item) && !(p.item in Core.rawCost) && p.left && unlockedBy(p.item), min = p.rate > .01 ? p.left / p.rate : 0;
-      return `<div class="part"><span>${esc(nm(p.item))}</span><span class="num">${nf(p.need - p.left)} / ${nf(p.need)}</span>${p.left ? `<small>${lock ? 'Rezept fehlt noch: ' + esc(lock.t ? `Tier ${lock.t} ${lock.n}` : 'MAM ' + lock.n) : p.rate > .01 ? `Überschuss ${r1(p.rate)}/min, fertig in ${min > 90 ? nf(min / 60, 1) + ' Std.' : nf(Math.ceil(min)) + ' Min.'}` : p.made ? 'wird hergestellt, aber komplett weiterverbraucht' : 'keine laufende Produktion'}</small>` : ''}</div>`; }).join('');
-  }
-  function goalCard(g0) {
-    const g = live(g0), done = Core.isDone(GD, sum(), A, g0), cur = A.bal[g.item]?.pm || 0, jam = g.jam && !done;
-    const p = done ? 1 : g.type === 'automatisieren' || g.type === 'eigen' ? Math.min(1, cur / (g0.rate || 5)) : g.p || 0;
-    return `<article class="card act"><div class="row sp"><h3>${esc(title(g))}</h3>${done ? '<span class="tag">erledigt</span>' : ''}</div><div class="meter"><b style="width:${p * 100}%"></b></div>
-      ${g.parts ? `<div>${partRows(g.parts)}</div>` : `<p>${jam ? esc(jamText(g.jam)) : g.type === 'strom' ? `${nf(A.net.cap)} MW Leistung, ${nf(A.net.max)} MW unter Volllast.` : g.item && !done ? `Aktuell ${r1(cur)}${unit(g.item)} pro Minute.` : ''}</p>`}
-      <div class="row foot">${done ? '' : g.type === 'strom' ? '<a class="btn light" href="#strom">Generatoren rechnen</a>' : g.type === 'forschung' ? '' : `<button class="on" data-a="plan" data-v="${esc(g.id)}">Produktion planen</button>`}<button data-a="drop" data-v="${esc(g.id)}">${done ? 'Abhaken' : 'Entfernen'}</button></div></article>`;
-  }
-  const TYPES = { alle: 'Alle', aufzug: 'Weltraumaufzug', meilenstein: 'Meilensteine', engpass: 'Engpässe', strom: 'Strom', automatisieren: 'Automatisieren', forschung: 'MAM' };
-  function vZiele() {
-    const rest = G.filter(g => !S.goals.some(x => x.id === g.id) && (filter === 'alle' || g.type === filter)), cap = open === 'all' ? 999 : 12;
-    const need = S.goals.some(g => live(g).parts?.some(p => p.left));
-    return `${sum().demo ? `<div class="demo row sp"><div><b>Das sind Beispieldaten.</b><br><small>Lade deinen Spielstand, dann passen sich Ziele, Karte und Planer an.</small></div><label class="btn" style="color:#0b0d0b" for="file">Spielstand laden</label></div>` : ''}
-    <section class="s"><div class="row sp"><h2>Deine Ziele</h2>${undo ? '<button data-a="undo">Rückgängig</button>' : ''}${need ? `<label class="row mute">Mengen fertig in <select id="hours" style="width:auto">${[1, 2, 5, 10, 20].map(h => `<option value="${h}"${h === S.hours ? ' selected' : ''}>${h} Std.</option>`).join('')}</select></label>` : ''}</div>
-      ${S.goals.length ? `<div class="cards">${S.goals.map(goalCard).join('')}</div>` : '<p class="mute">Noch keins gewählt. Die Vorschläge unten kommen aus dem Spielstand.</p>'}</section>
-    <section class="s"><h2>Eigenes Ziel</h2><div class="form"><label class="f">Teil<input id="ownitem" list="itemlist" placeholder="z. B. ${esc(nm('Motor'))}"></label><label class="f">Menge pro Minute<input id="ownrate" type="number" min="0.1" step="any" value="10"></label><button class="go" data-a="own">Hinzufügen</button><p id="ownmsg" class="bad" hidden>Dieses Teil kenne ich nicht. Wähl eins aus der Liste.</p></div></section>
-    <section class="s"><h2>Vorschläge aus dem Spielstand</h2><div class="row">${Object.entries(TYPES).filter(([k]) => k === 'alle' || G.some(g => g.type === k)).map(([k, v]) => `<button data-a="filter" data-v="${k}" class="${filter === k ? 'on' : ''}">${v}</button>`).join('')}</div>
-      <div class="list">${rest.slice(0, cap).map(g => `<div class="li goal"><div><b>${esc(title(g))}</b><br><small>${esc(g.jam ? jamText(g.jam) : g.why)}</small></div>${g.parts || g.type === 'strom' ? `<div class="meter" title="${nf(g.p * 100)} %"><b style="width:${g.p * 100}%"></b></div>` : '<span></span>'}<button data-a="goal" data-v="${esc(g.id)}">Wählen</button></div>`).join('') || '<p class="mute">Hier ist gerade nichts offen.</p>'}</div>
-      ${rest.length > cap ? `<div><button data-a="all">${rest.length - cap} weitere zeigen</button></div>` : ''}</section>`;
+  const suggest = x => nice((x.need || 0) / S.hours / 60);
+  function vWeg() {
+    const g = live(S.main), s = sum(), n = A.net, res = n.cap - n.max, w = waiting(), fi = R.findIndex(x => !S.tick[x.id]), all = G.filter(x => (x.type === 'meilenstein' || x.type === 'forschung') && x.parts.every(p => !p.left));
+    const why = { aufzug: 'Öffnet ' + (Core.PHASES[+g.id.split(':')[1]]?.u || ''), meilenstein: g.why, automatisieren: 'Läuft danach von allein', eigen: 'Dein eigenes Ziel', forschung: 'Forschung im MAM' }[g.type] || g.why || '';
+    const hints = [
+      ...(n.max > 1 && n.cap < n.now ? [['strom', 'Netz überlastet', `Es fehlen ${nf(n.now - n.cap)} MW`, 'w']] : n.max > 1 && res < 0 ? [['strom', 'Strom reicht nicht für Volllast', `${nf(-res)} MW fehlen, wenn alles läuft`, 'w']] : []),
+      ...A.jam.slice(0, 3).map(j => ['fabrik', jamHead(j), `${mc(j.n)} ${j.n > 1 ? 'warten' : 'wartet'}`, '']),
+      ...all.filter(x => !R.some(y => y.id === x.id)).slice(0, 3).map(x => ['', (x.type === 'forschung' ? 'Forschbar: ' : 'Sofort abholbar: ') + title(x), 'Alle Teile liegen bereit', 'g']),
+      ...(s.drives ? [['', `${nf(s.drives)} Festplatten im MAM`, 'Alternativrezept auswählen', 'g']] : []), ...(s.coupons > 4 ? [['', `${nf(s.coupons)} Coupons`, 'Im AWESOME Shop einlösen', '']] : [])];
+    return `<section class="cover"><div class="plate"><div><p class="over">Dein Ziel</p><h1 tabindex="-1">${esc(title(g))}</h1><p>${esc(why)}</p></div>
+        <ol class="gates" aria-label="Phasen des Weltraumaufzugs">${[1, 2, 3, 4, 5].map(k => `<li${k === s.done + 1 ? ' aria-current="step"' : ''}><i class="d ${k <= s.done ? 'on' : k === s.done + 1 ? 'now' : ''}"></i>Phase ${k}</li>`).join('')}</ol>
+        <div><button class="btn l" data-a="goalSheet">Anderes Ziel</button></div></div>
+      <button class="tile mint tap" data-a="goalSheet"><b>${pct(progress(S.main)).replace(' %', '<small style="font-size:.5em"> %</small>')}</b><span>vom Ziel geschafft</span></button>
+      <a class="tile t2 tap" href="#${w ? 'fabrik' : 'strom'}" style="text-decoration:none;color:#fff">${w ? `<b>${nf(w)}</b><span>${w > 1 ? 'Maschinen warten' : 'Maschine wartet'} auf Material</span>` : `<b>${nf(res)}</b><span>MW Reserve</span>`}</a></section>
+    <div class="two"><section class="sec"><div class="row sp"><h2>Dein Weg</h2><span class="m n">${nf(R.filter(x => S.tick[x.id]).length)} von ${nf(R.length)}</span></div>
+      ${R.length ? `<ol class="way">${R.map((x, i) => stepHtml(x, i, i === fi)).join('')}</ol>` : '<div class="card"><p>Dieses Ziel ist erreicht. Wähl ein neues.</p></div>'}</section>
+      ${hints.length ? `<section class="sec"><h2>Nebenbei</h2><div class="list">${hints.slice(0, 6).map(([v, h, t, c]) => `<${v ? `a href="#${v}"` : 'div'} class="li" style="text-decoration:none;color:inherit"><div><h3>${esc(h)}</h3><small class="${c}">${esc(t)}</small></div></${v ? 'a' : 'div'}>`).join('')}</div></section>` : ''}</div>`;
   }
 
   // ---------- Planer ----------
@@ -103,113 +92,167 @@
     const sup = {}; if (P.reuse) for (const i in A.bal) { const v = Math.min(A.bal[i].pm - A.bal[i].cm, A.bal[i].pi - A.bal[i].ci); if (v > .1 && !t[i]) sup[i] = v; }
     return Planner.plan({ recipes: rs, targets: t, supply: sup, rawCost: Core.rawCost, machineCost: { roh: .05, mix: 1, klein: 20 }[P.mode] });
   }
+  const stepper = (id, v, min = 0, st = 1) => `<div class="step"><button data-a="dec" data-v="${id}" data-st="${st}" aria-label="Weniger">−</button><input id="${id}" type="number" inputmode="decimal" min="${min}" step="any" value="${+(+v).toFixed(3)}" aria-label="Menge"><button data-a="inc" data-v="${id}" data-st="${st}" aria-label="Mehr">+</button></div>`;
   function vPlaner() {
-    const P = S.plan, R = runPlan(); let mw = 0, cnt = 0, body = '';
-    if (R) {
-      const io = o => Object.entries(o).map(([i, v]) => `${r1(v)}${unit(i)} ${esc(nm(i))}`).join(', '), belt = Core.BELT[A.belt];
-      R.steps = Planner.order(R.steps);
-      const rows = R.steps.map(s => { const m = Planner.machines(s.n, P.clock), pw = Planner.power(s.mw, m.count, m.clock); mw += pw; cnt += m.count;
-        const big = Object.entries({ ...s.in, ...s.out }).filter(([i, v]) => !GD.items[i]?.l && v > belt).map(([i, v]) => `${esc(nm(i))} braucht ${Math.ceil(v / belt)} Bänder Mk.${A.belt}`), on = P.built[s.id];
-        return `<label class="li step${on ? ' done' : ''}"><input type="checkbox" data-a="built" data-v="${esc(s.id)}"${on ? ' checked' : ''} aria-label="gebaut"><span><b>${m.count} × ${esc(bn(s.m))}</b><br><small>je ${nf(Math.max(1, m.clock * 100), 1)} % Takt</small></span><span class="io">${esc(rn(s.id))}${GD.recipes[s.id].a ? ' <span class="tag">Alternativ</span>' : ''}<br><small>${io(s.in)} → ${io(s.out)}</small>${big.length ? `<br><small class="hot">${big.join('; ')}</small>` : ''}</span><span class="num">${nf(pw, 1)} MW</span></label>`; }).join('');
-      const free = A.net.cap - A.net.max, chips = (o, cl = '') => Object.entries(o).sort((a, b) => b[1] - a[1]).map(([i, v]) => `<div class="part"><span>${esc(nm(i))}</span><span class="num ${cl}">${r1(v)}${unit(i)}/min</span></div>`).join('');
-      const miss = Object.keys(R.missing);
-      body = `${miss.length ? `<section class="s card"><h3 class="bad">Noch nicht herstellbar</h3>${miss.map(i => { const u = unlockedBy(i); return `<div class="part"><span>${esc(nm(i))}, ${r1(R.missing[i])}/min</span><span></span><small>${u ? 'Rezept kommt mit ' + esc(u.t ? `Tier ${u.t}: ${u.n}` : u.t === 0 ? u.n : 'MAM: ' + u.n) : 'kein freies Rezept'}</small></div>`; }).join('')}</section>` : ''}
-      <div class="stats"><div><span class="big">${nf(cnt)}</span>Maschinen</div><div><span class="big">${nf(mw)} MW</span>zusätzlicher Strom</div><div><span class="big ${free < mw ? 'bad' : 'hot'}">${nf(free)} MW</span>Reserve bei Volllast</div></div>
-      <section class="s"><h2>Bauplan</h2><p class="mute">Von oben nach unten bauen: erst die Rohstoffe, zuletzt das Zielteil. Hak ab, was steht.</p><div class="list">${rows || '<p class="mute">Nichts zu bauen, dein Überschuss reicht.</p>'}</div></section>
-      <div class="cards">${Object.keys(R.raw).length ? `<section class="card"><h3>Rohstoffe</h3><div>${chips(R.raw)}</div></section>` : ''}${Object.keys(R.reuse).length ? `<section class="card"><h3>Aus deinem Überschuss</h3><div>${chips(R.reuse)}</div></section>` : ''}${Object.keys(R.extra).length ? `<section class="card"><h3>Bleibt übrig</h3><p class="mute">Weiterverarbeiten oder versenken, sonst staut es sich.</p><div>${chips(R.extra)}</div></section>` : ''}</div>`;
-    }
-    return `<section class="s"><div class="row sp"><h2>Was soll herauskommen?</h2>${P.t.length ? '<button data-a="clear">Leeren</button>' : ''}</div>
-      ${P.t.map(([i, r], k) => `<div class="tg"><input id="ti${k}" list="itemlist" data-c="ti" data-k="${k}" value="${esc(nm(i))}" aria-label="Teil"><input id="tr${k}" type="number" min="0" step="any" data-c="tr" data-k="${k}" value="${+(+r).toFixed(3)}" aria-label="Menge pro Minute"><button data-a="tdel" data-v="${k}" aria-label="Entfernen">✕</button></div>`).join('')}
-      <div class="tg"><input id="tnew" list="itemlist" data-c="tnew" placeholder="Teil hinzufügen" aria-label="Teil hinzufügen"><span class="mute" style="align-self:center">pro Minute</span><span></span></div>
-      <div class="form"><label class="f">Vorgehen<select id="pmode" data-c="mode">${[['mix', 'Ausgewogen'], ['roh', 'Rohstoffe sparen'], ['klein', 'Wenige Maschinen']].map(([k, v]) => `<option value="${k}"${P.mode === k ? ' selected' : ''}>${v}</option>`).join('')}</select></label><label class="f">Höchster Takt<select id="pclock" data-c="clock">${[1, 1.5, 2, 2.5].map(c => `<option value="${c}"${P.clock === c ? ' selected' : ''}>${c * 100} %</option>`).join('')}</select></label>
-      <label class="row"><input type="checkbox" id="palt" data-c="alt"${P.alt ? ' checked' : ''}>Alternativrezepte nutzen</label><label class="row"><input type="checkbox" id="preuse" data-c="reuse"${P.reuse ? ' checked' : ''}>Überschuss einrechnen</label></div></section>${body || '<p class="mute">Wähl ein Teil oder starte aus einem Ziel mit „Produktion planen“. Gerechnet wird nur mit Rezepten, die du freigeschaltet hast.</p>'}`;
+    const P = S.plan, r = runPlan(), chosen = `<section class="card">${P.t.map(([i, v], k) => `<div class="row sp wrap"><button class="btn" style="flex:1 1 150px;justify-content:flex-start" data-a="pick" data-v="${k}">${esc(nm(i))}</button><div class="row">${stepper('tr' + k, v)}<button class="btn x" data-a="tdel" data-v="${k}" aria-label="${esc(nm(i))} entfernen">Entfernen</button></div></div>`).join('')}<button class="btn wide" data-a="pick" data-v="new">Teil hinzufügen</button></section>`;
+    const opt = `<details class="card"><summary style="cursor:pointer;min-height:28px;font-weight:500">Einstellungen</summary><div class="sec" style="margin-top:12px"><div class="seg" role="group" aria-label="Vorgehen">${[['mix', 'Ausgewogen'], ['roh', 'Rohstoffe sparen'], ['klein', 'Wenige Maschinen']].map(([k, l]) => `<button data-a="mode" data-v="${k}" aria-pressed="${P.mode === k}">${l}</button>`).join('')}</div><span class="m">Höchster Takt</span><div class="seg" role="group" aria-label="Höchster Takt">${[1, 1.5, 2, 2.5].map(c => `<button data-a="clock" data-v="${c}" aria-pressed="${P.clock === c}">${c * 100} %</button>`).join('')}</div><label class="sw"><span>Alternativrezepte nutzen</span><input type="checkbox" id="palt"${P.alt ? ' checked' : ''}></label><label class="sw"><span>Vorhandenen Überschuss einrechnen</span><input type="checkbox" id="preuse"${P.reuse ? ' checked' : ''}></label></div></details>`;
+    if (!r) return `<section class="head"><p class="over">Planer</p><h1 tabindex="-1">Was willst du herstellen?</h1><p class="m">Gerechnet wird nur mit Rezepten, die du freigeschaltet hast.</p></section>${chosen}${opt}`;
+    let mw = 0, cnt = 0; const belt = Core.BELT[A.belt], io = o => Object.entries(o).map(([i, v]) => `${r1(v)}${unit(i)} ${esc(nm(i))}`).join(', ');
+    const rows = Planner.order(r.steps).map(s => { const m = Planner.machines(s.n, P.clock), out = Object.keys(s.out)[0], on = P.built[s.id]; mw += Planner.power(s.mw, m.count, m.clock); cnt += m.count;
+      const many = Object.entries({ ...s.in, ...s.out }).filter(([i, v]) => !GD.items[i]?.l && v > belt).map(([i, v]) => `${Math.ceil(v / belt)} Bänder Mk.${A.belt} für ${esc(nm(i))}`);
+      return `<li class="bp${on ? ' tick' : ''}"><label class="hit" style="margin-left:-8px"><input type="checkbox" class="d" data-a="built" data-v="${esc(s.id)}"${on ? ' checked' : ''} aria-label="${esc(nm(out))} gebaut"></label>${ic(s.m)}<h3><b class="n">${nf(m.count)} ×</b> ${esc(bn(s.m))}</h3><span class="n m">${nf(Math.max(1, m.clock * 100), m.clock < .1 ? 1 : 0)} %</span><small><span style="color:var(--text)">${io(s.out)}</span>${GD.recipes[s.id].a ? ` · ${esc(rn(s.id))}, alternativ` : ''}<br>aus ${io(s.in)}${many.length ? `<br><span class="w">${many.join(', ')}</span>` : ''}</small></li>`; }).join('');
+    const free = A.net.cap - A.net.max, box = (h, o, note = '') => Object.keys(o).length ? `<section class="card"><h3>${h}</h3>${note ? `<small>${note}</small>` : ''}<div>${Object.entries(o).sort((a, b) => b[1] - a[1]).map(([i, v]) => `<div class="bal"><span>${esc(nm(i))}</span><span class="n">${r1(v)}${unit(i)}</span></div>`).join('')}</div></section>` : '';
+    const miss = Object.keys(r.missing);
+    return `<section class="head"><p class="over">Planer</p><h1 tabindex="-1" class="vh">Planer</h1><p class="big">${nf(cnt)}</p><p>${cnt === 1 ? 'Maschine' : 'Maschinen'}, ${nf(mw)} MW zusätzlich. ${free < mw ? `<span class="w">Dein Netz hat bei Volllast ${free < 0 ? 'keine' : `nur ${nf(free)} MW`} Reserve.</span>` : `Dein Netz trägt das, ${nf(free)} MW sind frei.`}</p></section>
+      <div class="two"><div>${miss.length ? `<section class="card" style="box-shadow:inset 0 0 0 1px var(--warn)"><h3>Noch nicht herstellbar</h3>${miss.map(i => { const u = Core.unlocker(GD, i); return `<div><span>${esc(nm(i))}, ${r1(r.missing[i])} pro Minute</span><br><small>${u ? 'Kommt mit ' + esc(u.t ? `Tier ${u.t}: ${u.n}` : u.t === 0 ? u.n : 'MAM: ' + u.n) : 'Kein freies Rezept'}</small></div>`; }).join('')}</section>` : ''}
+        <section class="sec"><h2>Bauplan</h2>${rows ? `<ol class="list">${rows}</ol>` : '<div class="card"><p>Nichts zu bauen, dein Überschuss reicht.</p></div>'}</section></div>
+      <div><section class="sec"><h2>Ziel pro Minute</h2>${chosen}${opt}</section>${box('Rohstoffe pro Minute', r.raw)}${box('Aus deinem Überschuss', r.reuse)}${box('Bleibt übrig', r.extra, 'Weiterverarbeiten oder versenken, sonst staut es sich.')}</div></div>`;
   }
 
   // ---------- Fabrik ----------
+  const balList = () => { const it = Object.entries(A.bal).filter(([i]) => GD.items[i] && nm(i).toLowerCase().includes(q.toLowerCase())).sort((a, b) => b[1].starve - a[1].starve || (a[1].pm - a[1].cm) - (b[1].pm - b[1].cm)); return it.slice(0, 60).map(([i, b]) => { const d = b.pm - b.cm; return `<div class="bal"><h3>${esc(nm(i))}</h3><b class="n ${d < -.5 ? 'w' : d > .5 ? 'g' : ''}">${d > 0 ? '+' : ''}${r1(d)}</b><small>${r1(b.pm)} hergestellt, ${r1(b.cm)} verbraucht</small><small>${b.starve ? `${mc(b.starve)} ${b.starve > 1 ? 'warten' : 'wartet'}` : ''}</small></div>`; }).join('') || '<p class="m" style="padding:16px 0">Dieses Teil kommt in deiner Fabrik nicht vor.</p>'; };
+  const bar3 = s => `<div class="bar3" role="img" aria-label="${s.st[0]} laufen, ${s.st[2]} gedrosselt, ${s.n - s.st[0] - s.st[2]} stehen"><i style="flex:${s.st[0]}"></i><i style="flex:${s.st[2]}"></i><i style="flex:${s.n - s.st[0] - s.st[2]}"></i></div>`;
   function vFabrik() {
-    const cur = A.sites.find(s => s.id === open), items = Object.entries(A.bal).filter(([i]) => GD.items[i] && nm(i).toLowerCase().includes(q.toLowerCase())).sort((a, b) => b[1].starve - a[1].starve || (a[1].pm - a[1].cm) - (b[1].pm - b[1].cm));
-    const pos = s => `${nf(Math.abs(s.x))} m ${s.x < 0 ? 'West' : 'Ost'}, ${nf(Math.abs(s.y))} m ${s.y < 0 ? 'Nord' : 'Süd'}`;
-    const detail = s => { const g = {}; s.ms.forEach(m => { const k = m[1] + '|' + m[5]; (g[k] ||= { m, n: 0, st: [0, 0, 0, 0, 0, 0], w: {} }).n++; g[k].st[m[10]]++; if (m[11]) g[k].w[m[11]] = (g[k].w[m[11]] || 0) + 1; });
-      return `<section class="s card"><div class="row sp"><h2>${esc(siteName(s))}</h2><button data-a="site" data-v="">Schließen</button></div><p class="mute">${pos(s)} vom Kartenmittelpunkt</p><div class="form"><label class="f">Eigener Name<input id="sname" data-c="sname" data-k="${s.id}" value="${esc(siteName(s))}"></label></div>
-        <div class="list">${Object.values(g).sort((a, b) => (b.n - b.st[0]) - (a.n - a.st[0])).map(({ m, n, st, w }) => `<div class="li"><div class="row sp"><b>${n} × ${esc(bn(m[1]))}${m[5] ? ': ' + esc(m[0] === 'p' ? rn(m[5]) : nm(m[5])) : ''}</b><span class="${st[0] === n ? 'hot' : ''}">${st.map((v, k) => v ? `${v} ${Core.ST[k]}` : '').filter(Boolean).join(', ')}</span></div>${Object.keys(w).length ? `<small>Wartet auf ${Object.keys(w).map(i => esc(nm(i))).join(', ')}</small>` : ''}</div>`).join('')}</div></section>`; };
-    if (!A.sites.length) return '<p>In diesem Spielstand stehen noch keine Maschinen.</p>';
-    return `${cur ? detail(cur) : ''}${A.jam.length ? `<section class="s"><h2>Wo es hängt</h2><div class="cards">${A.jam.slice(0, 6).map(j => `<article class="card"><h3>${esc(title({ type: 'engpass', id: '', item: j.item, jam: j }))}</h3><p>${esc(jamText(j))}</p>${j.via.length > 1 || j.via[0] !== j.item ? `<small>Betrifft auch ${j.via.filter(i => i !== j.item).slice(0, 4).map(i => esc(nm(i))).join(', ')}</small>` : ''}<div class="foot"><button data-a="goal" data-v="fix:${j.k}:${esc(j.item)}">Als Ziel wählen</button></div></article>`).join('')}</div></section>` : ''}
-    <section class="s"><h2>Standorte</h2><div class="cards">${A.sites.filter(s => s.n > 2).slice(0, 24).map(s => `<article class="card"><h3>${esc(siteName(s))}</h3><div class="meter"><b style="width:${s.st[0] / s.n * 100}%"></b></div><p>${s.st[0]} von ${s.n} Maschinen laufen voll${s.mw ? `, ${nf(s.mw)} MW` : ''}</p><small>${s.outs.slice(0, 4).map(i => esc(nm(i))).join(', ') || 'Strom'}</small><div class="foot"><button data-a="site" data-v="${s.id}">Ansehen</button></div></article>`).join('')}</div></section>
-    <section class="s"><h2>Bilanz pro Minute</h2><label class="f" style="max-width:360px">Teil suchen<input id="q" value="${esc(q)}"></label><div class="list" id="bal">${balRows(items)}</div></section>`;
+    const M = sum().machines, run = M.filter(m => m[10] === 0).length; if (!M.length) return '<section class="head"><p class="over">Fabrik</p><h1 tabindex="-1">Noch keine Maschinen</h1><p class="m">Sobald in deinem Spielstand Maschinen stehen, siehst du sie hier auf der Karte.</p></section>';
+    const body = seg.fabrik === 'jam' ? (A.jam.length ? `<div class="list">${A.jam.slice(0, 12).map(j => `<button class="li" data-a="jam" data-v="${esc(j.k + ':' + j.item)}"><div><h3>${esc(jamHead(j))}</h3><small>${esc(jamText(j))}</small></div><span class="n m">${nf(j.n)}</span></button>`).join('')}</div>` : '<div class="card"><p>Keine Maschine wartet auf Material.</p></div>')
+      : seg.fabrik === 'orte' ? `<div class="list">${A.sites.map(s => `<button class="li" data-a="site" data-v="${s.id}"><div><h3>${esc(siteName(s))}</h3><small>${mc(s.n)}${s.mw ? `, ${nf(s.mw)} MW` : ''}</small><div style="margin-top:8px">${bar3(s)}</div></div><span class="n m">${pct(s.st[0] / s.n)}</span></button>`).join('')}</div>`
+      : `<input type="search" id="q" placeholder="Teil suchen" aria-label="Teil suchen" value="${esc(q)}"><div class="list" id="bal">${balList()}</div><small>Pro Minute, wenn alle Maschinen voll laufen.</small>`;
+    return `<section class="head"><p class="over">Fabrik</p><h1 tabindex="-1" class="vh">Fabrik</h1><p class="big">${nf(run / M.length * 100)}<small>%</small></p><p>${nf(run)} von ${mc(M.length)} laufen voll.</p></section>
+      <div class="two"><section class="sec"><div class="map"><canvas id="map" role="img" aria-label="Karte deiner Maschinen, die Standorte stehen auch als Liste darunter"></canvas></div><div class="key"><span><i></i>läuft</span><span><i class="hl"></i>gedrosselt</span><span><i class="st2"></i>steht oder wartet</span></div></section>
+      <section class="sec"><div class="seg" role="group" aria-label="Ansicht">${[['jam', 'Engpässe'], ['orte', 'Standorte'], ['bilanz', 'Bilanz']].map(([k, l]) => `<button data-a="seg" data-v="fabrik:${k}" aria-pressed="${seg.fabrik === k}">${l}</button>`).join('')}</div>${body}</section></div>`;
   }
-  const balRows = items => `<div class="li bal head"><span>Teil</span><span class="num">Hergestellt</span><span class="num">Verbraucht</span><span class="num">Differenz</span><span>Hinweis</span></div>` + items.slice(0, 60).map(([i, b]) => { const d = b.pm - b.cm; return `<div class="li bal"><b>${esc(nm(i))}</b><span class="num" data-l="Hergestellt">${r1(b.pm)}</span><span class="num" data-l="Verbraucht">${r1(b.cm)}</span><span class="num ${d < -.5 ? 'bad' : ''}" data-l="Differenz">${d > 0 ? '+' : ''}${r1(d)}</span><small>${b.starve ? `${mc(b.starve)} ${b.starve > 1 ? 'warten' : 'wartet'} darauf` : !b.users ? 'geht ins Lager' : ''}</small></div>`; }).join('') + `<p class="mute">Bei Volllast aller laufenden Maschinen.${items.length > 60 ? ` ${items.length - 60} weitere über die Suche.` : ''}</p>`;
+  let hit = [];
+  function map() {
+    const c = $('#map'); if (!c) return;
+    const W = c.clientWidth, H = c.clientHeight, d = devicePixelRatio || 1; c.width = W * d; c.height = H * d;
+    const x = c.getContext('2d'), M = sum().machines, lim = (a, f) => a.reduce((p, v) => f(p, v)); x.scale(d, d); hit = [];
+    const near = A.sites.filter(s => s.n > 1).flatMap(s => s.ms), F = near.length > M.length * .8 ? near : M, xs = F.map(m => m[2]), ys = F.map(m => m[3]), x0 = lim(xs, Math.min), x1 = lim(xs, Math.max), y0 = lim(ys, Math.min), y1 = lim(ys, Math.max), k = Math.min((W - 90) / Math.max(200, x1 - x0), (H - 80) / Math.max(200, y1 - y0));
+    const X = v => W / 2 + (v - (x0 + x1) / 2) * k, Y = v => H / 2 + 8 + (v - (y0 + y1) / 2) * k, edge = (v, m) => Math.max(10, Math.min(m - 10, v)), // Einzelne Ausreißer stehen am Rand
+      st = [100, 250, 500, 1000, 2000].find(s => s * k > 55) || 2000;
+    x.fillStyle = '#3e4642'; for (let a = Math.floor((x0 - W / k) / st) * st; X(a) < W; a += st) for (let b = Math.floor((y0 - H / k) / st) * st; Y(b) < H; b += st) x.fillRect(X(a) - 1, Y(b) - 1, 2, 2);
+    const z = Math.max(4, Math.min(10, k * 9));
+    for (const m of M) { const a = edge(X(m[2]), W), b = edge(Y(m[3]), H); if (m[10] === 0) { x.fillStyle = '#5fe39a'; x.fillRect(a - z / 2, b - z / 2, z, z); } else if (m[10] === 2) { x.strokeStyle = '#fff'; x.lineWidth = 1.5; x.strokeRect(a - z / 2 + .75, b - z / 2 + .75, z - 1.5, z - 1.5); } else { x.fillStyle = '#e09a1a'; x.save(); x.translate(a, b); x.rotate(Math.PI / 4); x.fillRect(-z / 2, -z / 2, z, z); x.restore(); } }
+    x.font = '500 14px Roboto,sans-serif'; const used = [[W - 150, H - 28, 150, 28]];
+    for (const s of A.sites) { const t = siteName(s), w = x.measureText(t).width + 12, sx = X(s.x), bx = Math.max(6, Math.min(W - w - 6, sx - w / 2)), by = Math.max(6, Y(lim(s.ms.map(m => m[3]), Math.min)) - 30); hit.push([edge(sx, W), edge(Y(s.y), H), s.id]); if (s.n < 3 || used.some(([a, b, e, f]) => bx < a + e && bx + w > a && by < b + f && by + 22 > b)) continue; used.push([bx, by, w, 22]); x.fillStyle = '#0d0f0ee0'; x.fillRect(bx, by, w, 22); x.fillStyle = '#fff'; x.fillText(t, bx + 6, by + 16); }
+    for (const p of sum().players) { x.strokeStyle = '#fff'; x.lineWidth = 2; x.beginPath(); x.arc(edge(X(p[0]), W), edge(Y(p[1]), H), 8, 0, 7); x.stroke(); }
+    x.fillStyle = '#a9b2ad'; x.font = '13px Roboto,sans-serif'; x.textAlign = 'right'; x.fillText(`Punktabstand ${nf(st)} m`, W - 12, H - 12);
+  }
+  function siteSheet(id) {
+    const s = A.sites.find(x => x.id === id); if (!s) return; const g = {};
+    s.ms.forEach(m => { const k = m[1] + '|' + m[5]; (g[k] ||= { m, n: 0, st: [0, 0, 0, 0, 0, 0], w: new Set() }).n++; g[k].st[m[10]]++; if (m[11]) g[k].w.add(m[11]); });
+    sheet(siteName(s), `<div class="sec">${bar3(s)}<small>${mc(s.n)}, ${pos(s)} vom Kartenmittelpunkt</small></div><label class="sec"><span class="m">Eigener Name</span><input type="text" id="sname" data-k="${s.id}" value="${esc(siteName(s))}"></label><div class="list">${Object.values(g).sort((a, b) => (b.n - b.st[0]) - (a.n - a.st[0])).map(({ m, n, st, w }) => `<div class="li">${ic(m[1])}<div><h3>${nf(n)} × ${esc(m[5] ? (m[0] === 'p' ? rn(m[5]) : nm(m[5])) : bn(m[1]))}</h3><small>${st.map((v, k) => v ? `${v} ${Core.ST[k]}` : '').filter(Boolean).join(', ')}${w.size ? `. Wartet auf ${[...w].map(i => esc(nm(i))).join(', ')}` : ''}</small></div></div>`).join('')}</div>`);
+  }
 
-  // ---------- Strom und Transport ----------
+  // ---------- Strom ----------
   function vStrom() {
-    const n = A.net, s = sum(), need = Math.max(0, Math.ceil(n.max * 1.15 - n.cap)), top = Math.max(n.cap, n.max, 1), has = id => s.schem.includes(id);
-    const mw = S.mw ?? (need || 300), T = S.tr, it = GD.items[T.item], fluid = it?.l;
-    const gens = [['GeneratorCoal', 75, 'Coal', .6, '3-1'], ['GeneratorFuel', 250, 'LiquidFuel', 0, '5-5'], ['GeneratorNuclear', 2500, 'NuclearFuelRod', .096, '8-1']].map(([g, w, f, wa, id]) => { const c = Math.ceil(mw / w), load = c * w; return `<article class="card"><h3>${c} × ${esc(bn(g))}</h3><p>${r1(load * 60 / GD.items[f].e)}${unit(f)} ${esc(nm(f))}/min${wa ? `<br>${nf(load * wa)} m³ ${esc(nm('Water'))}/min, also ${Math.ceil(load * wa / 120)} × ${esc(bn('WaterPump'))}` : ''}</p>${has(id) ? '' : `<small>Noch nicht frei: Tier ${id[0] === '5' ? 5 : id[0]}</small>`}</article>`; }).join('');
-    const cap = { wagon: fluid ? 1600 : 32 * (it?.s || 0), drone: 9 * (it?.s || 0), truck: 48 * (it?.s || 0), tractor: 25 * (it?.s || 0) }[T.kind], ok = it && !(fluid && T.kind !== 'wagon'), cnt = ok ? Math.ceil(T.rate * T.min / cap - 1e-9) : 0, lim = fluid ? 600 : Core.BELT[A.belt];
-    const kinds = { wagon: ['Güterwagen', 'Güterwagen'], drone: ['Drohne', 'Drohnen'], truck: ['Lkw', 'Lkw'], tractor: ['Traktor', 'Traktoren'] }, belts = [1, 2, 3, 4, 5, 6].map(k => [k, s.counts['ConveyorBeltMk' + k] || 0]), bm = Math.max(1, ...belts.map(b => b[1])), V = s.vehicles;
-    return `<section class="s"><h2>Stromnetz</h2>${n.max > 1 || n.cap ? `<div class="stats"><div><span class="big">${nf(n.cap)} MW</span>Leistung</div><div><span class="big">${nf(n.now)} MW</span>Verbrauch beim Speichern</div><div><span class="big ${n.max > n.cap ? 'bad' : ''}">${nf(n.max)} MW</span>Verbrauch bei Volllast</div></div>
-      <div class="card">${[['Leistung', n.cap], ['Beim Speichern', n.now], ['Volllast', n.max]].map(([l, v]) => `<div><small>${l}</small><div class="meter"><b class="${v > n.cap ? 'bad' : ''}" style="width:${v / top * 100}%"></b></div></div>`).join('')}<p>${n.off ? `Generatoren ohne Brennstoff: ${nf(n.off)} MW liegen brach. ` : ''}${n.bat ? `In Speichern: ${nf(n.bat)} MWh. ` : ''}${n.cap >= n.max * 1.15 ? 'Genug Reserve.' : `Für 15 % Reserve fehlen ${nf(need)} MW.`}</p></div>${s.net.length > 1 ? `<small>Größtes von ${s.net.length} getrennten Netzen.</small>` : ''}` : '<p class="mute">Kein Stromnetz in diesem Spielstand.</p>'}</section>
-    <section class="s"><h2>Generatoren rechnen</h2><div class="form"><label class="f">Zusätzliche Leistung in MW<input id="mw" type="number" min="1" data-c="mw" value="${mw}"></label></div><div class="cards">${gens}</div></section>
-    <section class="s"><h2>Transport rechnen</h2><div class="form"><label class="f">Teil<input id="tritem" list="itemlist" data-c="tritem" value="${esc(nm(T.item))}"></label><label class="f">Menge pro Minute<input id="trrate" type="number" min="1" data-c="trrate" value="${T.rate}"></label><label class="f">Fahrzeug<select id="trkind" data-c="trkind">${Object.entries(kinds).map(([k, v]) => `<option value="${k}"${k === T.kind ? ' selected' : ''}>${v[0]}</option>`).join('')}</select></label><label class="f">Rundfahrt in Minuten<input id="trmin" type="number" min="0.5" step="any" data-c="trmin" value="${T.min}"></label></div>
-      <div class="card">${ok ? `<span class="big">${cnt} ${kinds[T.kind][cnt > 1 ? 1 : 0]}</span><p>Eine Ladung fasst ${nf(cap)}${unit(T.item)} ${esc(nm(T.item))}. Jede Station braucht dafür ${Math.ceil(T.rate / lim)} ${fluid ? 'Rohr Mk.2' : `Band Mk.${A.belt}`} oder mehr.</p>` : '<p>Flüssigkeiten rechne ich nur für Güterwagen. Füll sie sonst vorher ab.</p>'}</div></section>
-    <section class="s"><h2>Deine Bänder</h2><div class="card">${belts.map(([k, v]) => `<div><div class="row sp"><small>Mk.${k}, ${nf(Core.BELT[k])}/min${k > A.belt ? ', noch nicht frei' : ''}</small><span class="num">${nf(v)}</span></div><div class="meter"><b style="width:${v / bm * 100}%"></b></div></div>`).join('')}</div>${Object.keys(V).length ? `<p class="mute">Unterwegs: ${[['Locomotive', 'Lokomotiven'], ['FreightWagon', 'Güterwagen'], ['DroneTransport', 'Drohnen'], ['Truck', 'Lkw'], ['FluidTruck', 'Tank-Lkw'], ['Tractor', 'Traktoren']].filter(([k]) => V[k]).map(([k, l]) => `${V[k]} ${l}`).join(', ')}.</p>` : ''}</section>`;
+    const n = A.net, s = sum(), res = n.cap - n.max, need = Math.max(0, Math.ceil(n.max * 1.15 - n.cap)), top = Math.max(n.cap, n.max, 1) * 1.04, T = S.tr, it = GD.items[T.item], fl = it?.l, mw = S.mw ?? (need || 300);
+    const kinds = { wagon: ['Zug', 'Güterwagen', 'Güterwagen', 32], drone: ['Drohne', 'Drohne', 'Drohnen', 9], truck: ['Lkw', 'Lkw', 'Lkw', 48], tractor: ['Traktor', 'Traktor', 'Traktoren', 25] };
+    let b;
+    if (seg.strom === 'netz') { const nets = s.net.slice(1).filter(x => x.max > 10); b = n.max > 1 || n.cap ? `<div class="cols"><section class="card"><h3>Verbrauch bei Volllast</h3><div class="gauge"><em style="${n.cap / top > .4 ? `right:${100 - n.cap / top * 100}%` : `left:${n.cap / top * 100}%`}">Leistung ${nf(n.cap)} MW</em><div class="track"><i class="${res < 0 ? 'y' : ''}" style="width:${n.max / top * 100}%"></i></div><u style="left:${n.cap / top * 100}%"></u></div><small>${nf(n.max)} MW, wenn alles läuft. Beim Speichern waren es ${nf(n.now)} MW.</small></section>
+        <section class="card"><h3>${res < 0 ? 'Bau Strom, bevor du erweiterst' : need ? 'Knapp, aber es reicht' : 'Genug Reserve'}</h3><p class="m">${need ? `Für 15 % Reserve fehlen ${nf(need)} MW.` : 'Du kannst weiterbauen.'}${n.off ? ` ${nf(n.off)} MW stehen still, weil Brennstoff fehlt.` : ''}${n.bio ? ` ${nf(n.bio)} MW kommen aus Biomasse und müssen von Hand gefüttert werden.` : ''}</p>${need ? '<button class="btn p" data-a="seg" data-v="strom:gen">Generatoren rechnen</button>' : ''}</section></div>${nets.length ? `<small>Dazu ${nets.length} kleinere, getrennte Netze.</small>` : ''}` : '<div class="card"><p>In diesem Spielstand gibt es noch kein Stromnetz.</p></div>'; }
+    else if (seg.strom === 'gen') b = `<section class="card"><div class="row sp wrap"><h3>Zusätzliche Leistung in MW</h3>${stepper('mw', mw, 1, 50)}</div></section><div class="list">${[['GeneratorCoal', 75, 'Coal', .6, '3-1', 3], ['GeneratorFuel', 250, 'LiquidFuel', 0, '5-5', 5], ['GeneratorNuclear', 2500, 'NuclearFuelRod', .096, '8-1', 8]].map(([g, w, f, wa, id, t]) => { const c = Math.ceil(mw / w), l = c * w, ok = s.schem.includes(id); return `<div class="li"${ok ? '' : ' style="opacity:.6"'}>${ic(g)}<div><h3>${nf(c)} × ${esc(bn(g))}</h3><small>${r1(l * 60 / GD.items[f].e)}${unit(f)} ${esc(nm(f))}${wa ? ` und ${nf(l * wa)} m³ ${esc(nm('Water'))} pro Minute, ${Math.ceil(l * wa / 120)} × ${esc(bn('WaterPump'))}` : ' pro Minute'}</small>${ok ? '' : `<small>Noch nicht frei, kommt in Tier ${t}</small>`}</div></div>`; }).join('')}</div>`;
+    else { const K = kinds[T.kind], cap = fl ? 1600 : K[3] * (it?.s || 1), ok = !(fl && T.kind !== 'wagon'), c = Math.ceil(T.rate * T.min / cap - 1e-9), lim = fl ? 600 : Core.BELT[A.belt];
+      b = `<div class="cols"><section class="card"><button class="btn" style="justify-content:flex-start" data-a="pick" data-v="tr">${esc(nm(T.item))}</button><div class="seg" role="group" aria-label="Fahrzeug">${Object.entries(kinds).map(([k, v]) => `<button data-a="kind" data-v="${k}" aria-pressed="${T.kind === k}">${v[0]}</button>`).join('')}</div><div class="row sp wrap"><span>Pro Minute</span>${stepper('trrate', T.rate, 1, 10)}</div><div class="row sp wrap"><span>Rundfahrt in Minuten</span>${stepper('trmin', T.min, .5, 1)}</div></section>
+        <section class="card">${ok ? `<h2>${nf(c)} ${K[c > 1 ? 2 : 1]}</h2><p class="m">Eine Ladung fasst ${nf(cap)}${unit(T.item)}. Jede Station braucht ${nf(Math.ceil(T.rate / lim))} × ${fl ? 'Rohr Mk.2' : `Band Mk.${A.belt}`}.</p>` : '<p>Flüssigkeiten fahren nur im Zug. Füll sie sonst vorher ab.</p>'}</section></div>`; }
+    return `<section class="head"><p class="over">Strom</p><h1 tabindex="-1" class="vh">Strom und Transport</h1><p class="big"${res < 0 ? ' style="color:#f0b44a"' : ''}>${nf(res)}<small${res < 0 ? ' style="color:inherit"' : ''}>MW</small></p><p>${res < 0 ? 'fehlen, wenn alle Maschinen laufen.' : 'Reserve, wenn alle Maschinen laufen.'}</p></section>
+      <section class="sec"><div class="seg" role="group" aria-label="Ansicht">${[['netz', 'Netz'], ['gen', 'Generatoren'], ['fahr', 'Transport']].map(([k, l]) => `<button data-a="seg" data-v="strom:${k}" aria-pressed="${seg.strom === k}">${l}</button>`).join('')}</div>${b}</section>`;
   }
 
-  // ---------- Spielstand ----------
-  function vStand() {
-    const s = sum(), open = s.machines.filter(m => m[0] === 'e' && !m[14] && m[15] && !m[1].startsWith('Water')), PATH = '%LOCALAPPDATA%\\FactoryGame\\Saved\\SaveGames';
-    return `<section class="s"><h2>Spielstand laden</h2><ol><li>Speichere im Spiel.</li><li>Öffne im Windows-Explorer diesen Ordner und darin den Ordner mit der langen Nummer:<br><code>${PATH}</code> <button data-a="copy" data-v="${esc(PATH)}">Kopieren</button></li><li>Lade die neueste <code>.sav</code>-Datei hier hoch.</li></ol><div class="row"><label class="btn light" for="file">Spielstand laden</label>${s.demo ? '' : '<button data-a="reset">Spielstand entfernen</button>'}</div><p class="mute">Die Datei bleibt in deinem Browser und wird nicht verändert. Große Spielstände brauchen einen PC, auf dem Handy reicht der Speicher oft nicht.</p></section>
-    ${s.demo ? '' : `<section class="s"><h2>Gelesen</h2><div class="stats"><div><span class="big">${nf(s.machines.length)}</span>Maschinen</div><div><span class="big">${s.done}</span>Aufzugphasen fertig</div><div><span class="big">${nf(A.rec.size)}</span>freie Rezepte</div><div><span class="big">${nf(s.schem.filter(x => /^\d-/.test(x)).length)}</span>Meilensteine</div></div>${s.mods ? `<p>Dieser Spielstand nutzt ${s.mods} Mods. Teile und Maschinen aus Mods rechne ich nicht mit.</p>` : ''}</section>`}
-    <section class="s"><h2>Deutsche Namen</h2><p>Lade die Sprachdatei aus deiner Installation, dann heißen Teile und Maschinen wie im Spiel:<br><code>Satisfactory\\CommunityResources\\Docs\\de-DE.json</code></p><div class="row"><label class="btn" for="lang">Sprachdatei laden</label><input type="file" id="lang" accept=".json" class="vh">${Object.keys(S.names).length ? '<button data-a="en">Englische Namen</button>' : ''}<span id="langmsg" class="mute">${Object.keys(S.names).length ? 'Eigene Namen sind aktiv.' : ''}</span></div></section>
-    ${open.length ? `<section class="s"><h2>Reinheit der Vorkommen</h2><p class="mute">Sie steht nicht im Spielstand. Bis du sie setzt, rechne ich mit „normal“.</p><div class="cards">${open.slice(0, 60).map(m => `<label class="card f"><span>${esc(bn(m[1]))}${m[5] ? ', ' + esc(nm(m[5])) : ''}<br>${esc(siteName(A.sites.find(x => x.ms.includes(m))))}</span><select data-c="pur" data-k="${esc(m[15])}" id="pur_${esc(m[15])}">${[[0, 'unbekannt'], [1, 'unrein'], [2, 'normal'], [3, 'rein']].map(([v, l]) => `<option value="${v}"${(S.pur[m[15]] || 0) === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>`).join('')}</div></section>` : ''}`;
+  // ---------- Mehr ----------
+  const PATH = '%LOCALAPPDATA%\\FactoryGame\\Saved\\SaveGames', when = d => new Date(d).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' });
+  const miners = () => sum().machines.filter(m => m[0] === 'e' && !m[14] && m[15]);
+  const HOW = `<ol class="sec"><li class="row"><i class="d on"></i><span>Im Spiel speichern.</span></li><li class="row"><i class="d on"></i><span>Diesen Ordner öffnen und darin den Ordner mit der langen Nummer:<br><code>${PATH}</code></span></li><li class="row"><i class="d on"></i><span>Die neueste <code>.sav</code> auswählen.</span></li></ol><div class="row wrap"><button class="btn p" data-a="file">Datei auswählen</button><button class="btn" data-a="copy" data-v="${PATH}">Pfad kopieren</button></div>`;
+  function vMehr() {
+    const s = sum(), mi = miners(), set = mi.filter(m => S.pur[m[15]]).length;
+    return `<section class="head"><p class="over">Mehr</p><h1 tabindex="-1">${S.sum ? esc(s.name) : 'Beispielwelt'}</h1><p class="m">${S.sum ? `${nf(s.sec / 3600)} Stunden gespielt, gespeichert ${when(s.date)}` : 'Erfundene Daten zum Ausprobieren'}</p></section>
+      <div class="cols"><section class="sec"><h2>Spielstand</h2><div class="list"><button class="li" data-a="saveSheet"><div><h3>Neuen Spielstand laden</h3><small>Nach jeder Spielrunde, dann rücken die Schritte weiter</small></div></button>${S.sum ? '<button class="li" data-a="reset"><div><h3>Spielstand entfernen</h3><small>Deine Ziele und Namen bleiben</small></div></button>' : ''}</div>${s.mods ? `<small>Dieser Spielstand nutzt ${nf(s.mods)} Mods. Teile aus Mods zählen nicht mit.</small>` : ''}</section>
+      <section class="sec"><h2>Genauer rechnen</h2><div class="list">${mi.length ? `<button class="li" data-a="purSheet"><div><h3>Reinheit der Vorkommen</h3><small>${set ? `${set} von ${mi.length} gesetzt` : `Bei ${mi.length} Minern rechne ich mit „normal“`}</small></div></button>` : ''}<button class="li" data-a="langSheet"><div><h3>Deutsche Namen</h3><small>${Object.keys(S.names).length ? 'Aktiv, aus deiner Sprachdatei' : 'Aus der Sprachdatei deiner Installation'}</small></div></button></div></section></div>
+      <section class="sec"><h2>Über die App</h2><div class="card"><p>Version ${VERSION}. Gebaut von Luca und <span style="color:var(--claude)">Claude</span>.</p><p class="m">Dein Spielstand wird im Browser gelesen und nicht verändert.${cloud ? ' Auswertung und Ziele liegen in deinem Claude-Konto, damit du sie auf jedem Gerät siehst.' : ' Auswertung und Ziele bleiben auf diesem Gerät.'}</p><p class="m">Rezepte und Kosten: SatisfactoryTools, Spielversion 1.0. Inoffizielles Fanprojekt, nicht mit Coffee Stain Studios verbunden.</p></div></section>`;
   }
+  const vHello = () => `<section class="hello"><p class="over">Satisfactory Begleiter</p><h1 tabindex="-1" class="big">Immer der nächste Schritt.</h1><p class="m" style="font-size:17px">Lade deinen Spielstand. Du wählst ein Ziel, und die App zeigt dir den Weg dorthin.</p>${HOW}<button class="btn x" style="justify-self:start;padding:0" data-a="demo">Erst mit Beispielwelt ansehen</button></section>`;
+
+  // ---------- Sheets ----------
+  const dlg = $('#sheet');
+  function sheet(h, html) { dlg.innerHTML = `<div class="sht"><h2 id="sheet-h">${esc(h)}</h2><button class="btn x" data-a="close">Fertig</button></div><div class="shb">${html}</div>`; dlg.classList.remove('bye'); dlg.style.translate = ''; if (!dlg.open) dlg.showModal(); dlg.scrollTop = 0; }
+  function close() { if (!dlg.open || dlg.classList.contains('bye')) return; dlg.classList.add('bye'); setTimeout(() => { dlg.close(); dlg.classList.remove('bye'); dlg.style.translate = ''; }, matchMedia('(prefers-reduced-motion:reduce)').matches ? 0 : 160); }
+  dlg.addEventListener('cancel', e => { e.preventDefault(); close(); }); dlg.addEventListener('click', e => { if (e.target === dlg) close(); });
+  let ty = null; // Sheet folgt dem Finger, erst beim Loslassen wird animiert
+  dlg.addEventListener('touchstart', e => { ty = dlg.scrollTop <= 0 && innerWidth < 960 ? e.touches[0].clientY : null; }, { passive: true });
+  dlg.addEventListener('touchmove', e => { if (ty !== null) { const d = e.touches[0].clientY - ty; dlg.style.translate = `0 ${d > 0 && dlg.scrollTop <= 0 ? d : 0}px`; } }, { passive: true });
+  dlg.addEventListener('touchend', e => { if (ty !== null) { const d = e.changedTouches[0].clientY - ty; if (d > 90 && dlg.scrollTop <= 0) close(); else dlg.style.translate = ''; ty = null; } });
+  function goalSheet() {
+    const T = [['aufzug', 'Aufzug'], ['meilenstein', 'Meilensteine'], ['automatisieren', 'Automatisieren'], ['forschung', 'MAM'], ['eigen', 'Eigenes']].filter(([k]) => k === 'eigen' || G.some(g => g.type === k)); if (!T.some(t => t[0] === seg.ziel)) seg.ziel = T[0][0];
+    const L = G.filter(g => g.type === seg.ziel);
+    sheet('Ziel wählen', `<div class="seg" role="group" aria-label="Art des Ziels" style="background:var(--bg)">${T.map(([k, l]) => `<button data-a="zseg" data-v="${k}" aria-pressed="${seg.ziel === k}">${l}</button>`).join('')}</div>${seg.ziel === 'eigen' ? `<p class="m">Du willst eine bestimmte Menge pro Minute? Wähl ein Teil.</p><button class="btn p" data-a="pick" data-v="own">Teil auswählen</button>` : `<div class="list">${L.map(g => `<button class="li" data-a="goal" data-v="${esc(g.id)}"><i class="d ${S.main?.id === g.id ? 'on' : ''}"></i><div><h3>${esc(title(g))}</h3><small>${esc(g.title.match(/^Tier \d/)?.[0] ? g.title.match(/^Tier \d/)[0] + ', ' + g.why : g.type === 'aufzug' ? 'Ö' + g.why.slice(1) : g.why)}</small></div>${g.parts ? `<span class="n m">${pct(g.p)}</span>` : ''}</button>`).join('')}</div>`}`);
+  }
+  let pickFor = '';
+  function pickList(f = '') { const c = new Set(A.makes), t = f.trim().toLowerCase(); return Object.keys(GD.items).filter(i => (pickFor === 'tr' || !(i in Core.rawCost)) && (nm(i).toLowerCase().includes(t) || GD.items[i].n.toLowerCase().includes(t))).sort((a, b) => c.has(b) - c.has(a) || nm(a).localeCompare(nm(b), 'de')).slice(0, 80).map(i => `<button class="li" data-a="picked" data-v="${esc(i)}"><div><h3>${esc(nm(i))}</h3>${c.has(i) || i in Core.rawCost ? '' : '<small>Noch nicht freigeschaltet</small>'}</div></button>`).join('') || '<p class="m">Kein Teil gefunden.</p>'; }
+
+  // ---------- Toast ----------
+  let tt, undo; function toast(t, u) { const e = $('#toast'); undo = u; e.innerHTML = `<span>${esc(t)}</span>${u ? '<button data-a="undo">Rückgängig</button>' : ''}`; e.hidden = false; clearTimeout(tt); tt = setTimeout(() => { e.hidden = true; }, u ? 30000 : 3500); }
 
   // ---------- Ablauf ----------
-  const V = { ziele: vZiele, planer: vPlaner, fabrik: vFabrik, strom: vStrom, spielstand: vStand }, view = () => V[location.hash.slice(1)] ? location.hash.slice(1) : 'ziele';
-  function body() { const f = document.activeElement?.id, v = view(); $('#main').innerHTML = V[v](); document.querySelectorAll('#tabs a').forEach(a => a.classList.toggle('on', a.hash === '#' + v)); if (f) document.getElementById(f)?.focus({ preventScroll: true }); }
-  function render() { head(); map(); body(); }
-  function goto(v) { if (view() === v) body(); else location.hash = v; $('#tabs').scrollIntoView({ block: 'start' }); }
-  const keep = g => ({ id: g.id, type: g.type, title: g.title, item: g.item, rate: g.rate, why: g.why });
+  const V = { weg: ['Weg', vWeg], planer: ['Planer', vPlaner], fabrik: ['Fabrik', vFabrik], strom: ['Strom', vStrom], mehr: ['Mehr', vMehr] }, view = () => V[location.hash.slice(1)] ? location.hash.slice(1) : 'weg';
+  $('#tabs').insertAdjacentHTML('beforeend', Object.entries(V).map(([k, [l]]) => `<a href="#${k}"><svg aria-hidden="true"><use href="#t-${k}"/></svg>${l}</a>`).join(''));
+  function render() {
+    const v = view(), m = $('#main'), neu = v !== lastView, f = document.activeElement?.id, s = sum(), show = has();
+    document.body.classList.toggle('blank', !show); $('#side').hidden = !show; $('#chip').hidden = !show;
+    m.innerHTML = show ? V[v][1]() : vHello(); m.classList.toggle('enter', neu); lastView = v;
+    $('#chip').innerHTML = S.sum ? `<span><b>${esc(s.name)}</b>, ${when(s.date)}</span>` : '<span><b>Beispielwelt</b>, eigenen Spielstand laden</span>';
+    document.querySelectorAll('#tabs a').forEach((a, i) => { const on = a.hash === '#' + v; on ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'); if (on) { const p = $('.pill'); p.style.setProperty('--n', i); if (neu) { p.classList.remove('go'); void p.offsetWidth; p.classList.add('go'); } } });
+    if (neu) scrollTo(0, 0); else if (f && f !== 'main') document.getElementById(f)?.focus({ preventScroll: true });
+    map();
+  }
+  const go = v => { if (view() === v) { lastView = ''; render(); } else location.hash = v; };
+  const setPlan = t => { const old = JSON.stringify(S.plan); S.plan.t = t; S.plan.built = {}; save(); go('planer'); if (JSON.parse(old).t.length && old !== JSON.stringify(S.plan)) toast('Neuer Plan berechnet.', () => { S.plan = JSON.parse(old); save(); render(); }); };
+  const num = (id, v) => { v = Math.max(+$('#' + id)?.min || 0, Math.round(v * 1000) / 1000); if (id.startsWith('tr') && /^tr\d/.test(id)) S.plan.t[+id.slice(2)][1] = v; else if (id === 'mw') S.mw = v; else if (id === 'trrate') S.tr.rate = v; else if (id === 'trmin') S.tr.min = v; save(); render(); };
 
   const ACT = {
-    tip() { tip++; head(); },
-    goal(v) { const i = S.goals.findIndex(g => g.id === v), g = G.find(x => x.id === v); if (i < 0 && g) S.goals.push(keep(g)); save(); head(); body(); },
-    drop(v) { undo = S.goals; S.goals = S.goals.filter(g => g.id !== v); save(); head(); body(); },
-    undo() { S.goals = undo; undo = null; save(); head(); body(); },
-    filter(v) { filter = v; open = ''; body(); }, all() { open = 'all'; body(); },
-    own() { const i = byName($('#ownitem').value), r = +$('#ownrate').value; if (!i || !(r > 0)) { $('#ownmsg').hidden = false; return; } S.goals = S.goals.filter(g => g.id !== 'own:' + i); S.goals.push({ id: 'own:' + i, type: 'eigen', item: i, rate: r }); save(); body(); },
-    plan(v) {
-      const g0 = S.goals.find(g => g.id === v), g = live(g0); let t;
-      if (g.parts) t = g.parts.filter(p => p.left && !(p.item in Core.rawCost)).map(p => [p.item, +(p.left / S.hours / 60).toFixed(3)]);
-      else t = [[g.item, g.jam ? Math.max(1, +(g.jam.k === 'few' ? g.jam.gap : A.bal[g.item]?.cm || 10).toFixed(1)) : g0.rate || 5]];
-      S.plan.t = t; S.plan.built = {}; save(); goto('planer');
-    },
-    built(v, el) { S.plan.built[v] = el.checked; el.closest('.li').classList.toggle('done', el.checked); save(); },
-    tdel(v) { S.plan.t.splice(+v, 1); save(); body(); }, clear() { S.plan.t = []; S.plan.built = {}; save(); body(); },
-    site(v) { open = v; goto('fabrik'); },
-    copy(v, el) { navigator.clipboard?.writeText(v).then(() => { el.textContent = 'Kopiert'; }, () => {}); },
-    reset(v, el) { if (el.dataset.sure) { S.sum = null; S.pur = {}; save(); calc(); render(); } else { el.dataset.sure = 1; el.textContent = 'Wirklich entfernen?'; } },
-    en() { S.names = {}; save(); calc(); render(); }
+    close, goalSheet, saveSheet() { sheet('Spielstand laden', HOW + '<p class="m">Die Datei wird nur gelesen. Sehr große Spielstände lädst du besser am PC.</p>'); },
+    file() { $('#file').click(); }, demo() { S.demo = true; save(); calc(); render(); },
+    open(v) { const fi = R.find(x => !S.tick[x.id])?.id, was = open === v || (open === null && v === fi); open = was ? '' : v; render(); },
+    tick(v, el) { if (el.checked) { S.tick[v] = 1; el.classList.add('puls'); open = null; toast('Schritt erledigt.', () => { delete S.tick[v]; save(); render(); }); setTimeout(render, 350); } else { delete S.tick[v]; render(); } save(); },
+    hours(v) { S.hours = +v; save(); render(); },
+    planStep(v) { const x = R.find(x => x.id === v); setPlan([[x.item, x.more ? S.main.rate : suggest(x)]]); },
+    planItem(v) { const b = A.bal[v]; setPlan([[v, Math.max(1, nice(b ? b.cm - b.pm : 10))]]); },
+    zseg(v) { seg.ziel = v; goalSheet(); },
+    goal(v) { const old = S.main; S.main = keep(G.find(g => g.id === v)); open = null; save(); calc(); close(); go('weg'); if (old?.id !== v) toast('Neues Ziel gesetzt.', () => { S.main = old; save(); calc(); render(); }); },
+    seg(v) { const [a, b] = v.split(':'); seg[a] = b; render(); },
+    pick(v) { pickFor = v; sheet('Teil wählen', `<input type="search" id="pq" placeholder="Name eingeben" aria-label="Teil suchen"><div class="list" id="pl">${pickList()}</div>`); if (matchMedia('(hover:hover)').matches) $('#pq').focus(); },
+    picked(i) { close(); if (pickFor === 'own') { S.main = { id: 'own:' + i, type: 'eigen', item: i, rate: 10, title: '' }; open = null; save(); calc(); go('weg'); sheetRate(); return; } if (pickFor === 'tr') S.tr.item = i; else if (pickFor === 'new') { S.plan.t.push([i, 10]); S.plan.built = {}; } else { S.plan.t[+pickFor][0] = i; S.plan.built = {}; } save(); render(); },
+    tdel(v) { const o = [...S.plan.t]; S.plan.t.splice(+v, 1); save(); render(); toast('Teil entfernt.', () => { S.plan.t = o; save(); render(); }); },
+    mode(v) { S.plan.mode = v; save(); redraw(); }, clock(v) { S.plan.clock = +v; save(); redraw(); }, kind(v) { S.tr.kind = v; save(); render(); },
+    built(v, el) { S.plan.built[v] = el.checked; if (el.checked) el.classList.add('puls'); el.closest('.bp').classList.toggle('tick', el.checked); save(); },
+    jam(v) { const j = A.jam.find(j => j.k + ':' + j.item === v), wo = A.sites.filter(s => s.ms.some(m => m[11] === j.item || j.via.includes(m[11]))); sheet(jamHead(j), `<p>${esc(jamText(j))}</p>${j.via.some(i => i !== j.item) ? `<p class="m">Dadurch fehlen auch ${j.via.filter(i => i !== j.item).map(i => esc(nm(i))).join(', ')}.</p>` : ''}${wo.length ? `<div class="sec"><h3>Hier warten Maschinen</h3><div class="list">${wo.map(s => `<button class="li" data-a="site" data-v="${s.id}"><div><h3>${esc(siteName(s))}</h3><small>${pos(s)}</small></div></button>`).join('')}</div></div>` : ''}<button class="btn p" data-a="jamPlan" data-v="${esc(j.item)}">Plan für mehr ${esc(nm(j.item))}</button>`); },
+    jamPlan(v) { close(); ACT.planItem(v); }, site: siteSheet,
+    purSheet() { sheet('Reinheit der Vorkommen', `<p class="m">Im Spiel zeigt der Miner die Reinheit an. Sie steht nicht im Spielstand.</p><div class="sec">${miners().slice(0, 60).map(m => `<div class="sec" style="gap:8px"><div class="row">${ic(m[1])}<div><h3>${esc(nm(m[5]) || bn(m[1]))}</h3><small>${esc(bn(m[1]))}, ${pos({ x: m[2], y: m[3] })}</small></div></div><div class="seg" role="group" aria-label="Reinheit" style="background:var(--bg)">${[[1, 'Unrein'], [2, 'Normal'], [3, 'Rein']].map(([v, l]) => `<button data-a="pur" data-v="${esc(m[15])}:${v}" aria-pressed="${(S.pur[m[15]] || 0) === v}">${l}</button>`).join('')}</div></div>`).join('')}</div>`); },
+    pur(v, el) { const [k, p] = [v.slice(0, v.lastIndexOf(':')), +v.slice(v.lastIndexOf(':') + 1)]; S.pur[k] = p; el.parentNode.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b === el)); save(); calc(); render(); },
+    langSheet() { sheet('Deutsche Namen', `<p>Wähl diese Datei aus deiner Installation, dann heißen Teile und Maschinen wie im Spiel:</p><p><code>Satisfactory\\CommunityResources\\Docs\\de-DE.json</code></p><button class="btn p" data-a="langFile">Sprachdatei auswählen</button>${Object.keys(S.names).length ? '<button class="btn" data-a="en">Zurück zu englischen Namen</button>' : ''}<p id="langmsg" class="w"></p>`); },
+    langFile() { $('#lang').click(); }, en() { S.names = {}; save(); close(); calc(); render(); },
+    copy(v) { navigator.clipboard?.writeText(v).then(() => toast('Pfad kopiert.'), () => toast('Kopieren ist hier nicht möglich.')); },
+    reset() { const o = S.sum, t = S.tick; S.sum = null; S.demo = false; S.tick = {}; save(); calc(); go('weg'); toast('Spielstand entfernt.', () => { S.sum = o; S.tick = t; save(); calc(); render(); }); },
+    undo() { $('#toast').hidden = true; undo?.(); undo = null; },
+    ownRate(v) { S.main.rate = Math.max(.1, +$('#ownr').value || 10); save(); calc(); close(); render(); }
   };
-  document.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b && ACT[b.dataset.a]) ACT[b.dataset.a](b.dataset.v, b); });
+  const redraw = () => { const o = $('details')?.open; render(); if (o) $('details').open = true; };
+  const sheetRate = () => setTimeout(() => sheet('Wie viel pro Minute?', `<h3>${esc(nm(S.main.item))}</h3>${stepper('ownr', S.main.rate, .1, 5)}<button class="btn p" data-a="ownRate">Ziel setzen</button>`), 200);
+  const bump = (b, d) => { const el = document.getElementById(b.dataset.v); if (el) el.value = Math.max(+el.min || 0, Math.round((+el.value + d * +b.dataset.st) * 1000) / 1000); };
+  let hold; // gedrückt halten lässt den Wert immer schneller laufen
+  document.addEventListener('pointerdown', e => { const b = e.target.closest('[data-a=inc],[data-a=dec]'); if (!b) return; const d = b.dataset.a === 'inc' ? 1 : -1; let w = 400; const run = () => { bump(b, d); w = Math.max(40, w * .82); hold = setTimeout(run, w); }; bump(b, d); hold = setTimeout(run, 450); const end = () => { clearTimeout(hold); removeEventListener('pointerup', end); removeEventListener('pointercancel', end); if (b.dataset.v !== 'ownr') num(b.dataset.v, +document.getElementById(b.dataset.v).value); }; addEventListener('pointerup', end); addEventListener('pointercancel', end); });
+  document.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (!b) return; const a = b.dataset.a; if (a === 'inc' || a === 'dec') { if (!e.detail) { bump(b, a === 'inc' ? 1 : -1); if (b.dataset.v !== 'ownr') num(b.dataset.v, +document.getElementById(b.dataset.v).value); } return; } ACT[a]?.(b.dataset.v, b); });
   document.addEventListener('change', async e => {
-    const el = e.target, c = el.dataset.c, k = el.dataset.k, P = S.plan;
-    if (el.id === 'file' && el.files[0]) { await load(el.files[0]); el.value = ''; return; }
-    if (el.id === 'lang' && el.files[0]) return lang(el.files[0]);
-    if (el.id === 'hours') { S.hours = +el.value; save(); return; }
-    if (!c) return;
-    if (c === 'tnew') { const i = byName(el.value); if (!i) return; P.t.push([i, 10]); } else if (c === 'ti') { const i = byName(el.value); if (i) P.t[k][0] = i; } else if (c === 'tr') P.t[k][1] = Math.max(0, +el.value);
-    else if (c === 'mode') P.mode = el.value; else if (c === 'clock') P.clock = +el.value; else if (c === 'alt') P.alt = el.checked; else if (c === 'reuse') P.reuse = el.checked;
-    else if (c === 'sname') { const t = el.value.trim(); if (t) S.site[k] = t; else delete S.site[k]; map(); } else if (c === 'mw') S.mw = Math.max(1, +el.value);
-    else if (c === 'tritem') { const i = byName(el.value); if (i) S.tr.item = i; } else if (c === 'trrate') S.tr.rate = Math.max(1, +el.value); else if (c === 'trmin') S.tr.min = Math.max(.5, +el.value); else if (c === 'trkind') S.tr.kind = el.value;
-    else if (c === 'pur') { S.pur[k] = +el.value; calc(); head(); save(); return; }
-    save(); body();
+    const el = e.target;
+    if (el.id === 'file') { if (el.files[0]) { close(); await load(el.files[0]); el.value = ''; } } else if (el.id === 'lang') { if (el.files[0]) await lang(el.files[0]); el.value = ''; }
+    else if (el.id === 'palt') { S.plan.alt = el.checked; save(); redraw(); } else if (el.id === 'preuse') { S.plan.reuse = el.checked; save(); redraw(); }
+    else if (el.id === 'sname') { const t = el.value.trim(); if (t) S.site[el.dataset.k] = t; else delete S.site[el.dataset.k]; save(); render(); }
+    else if (el.type === 'number' && el.id !== 'ownr') num(el.id, +el.value);
   });
-  document.addEventListener('input', e => { if (e.target.id === 'q') { q = e.target.value; $('#bal').innerHTML = balRows(Object.entries(A.bal).filter(([i]) => GD.items[i] && nm(i).toLowerCase().includes(q.toLowerCase())).sort((a, b) => b[1].starve - a[1].starve || (a[1].pm - a[1].cm) - (b[1].pm - b[1].cm))); } });
-  $('#map').addEventListener('click', e => { const b = e.target.getBoundingClientRect(), x = e.clientX - b.left, y = e.clientY - b.top, n = hit.map(h => [Math.hypot(h[0] - x, h[1] - y), h[2]]).sort((p, r) => p[0] - r[0])[0]; if (n && n[0] < 90) ACT.site(n[1]); });
-  addEventListener('hashchange', body);
-  addEventListener('dragover', e => e.preventDefault());
+  document.addEventListener('input', e => { if (e.target.id === 'q') { q = e.target.value; $('#bal').innerHTML = balList(); } else if (e.target.id === 'pq') $('#pl').innerHTML = pickList(e.target.value); });
+  document.addEventListener('click', e => { if (e.target.id !== 'map') return; const b = e.target.getBoundingClientRect(), x = e.clientX - b.left, y = e.clientY - b.top, n = hit.map(h => [Math.hypot(h[0] - x, h[1] - y), h[2]]).sort((p, r) => p[0] - r[0])[0]; if (n && n[0] < 90) siteSheet(n[1]); });
+  addEventListener('hashchange', render); addEventListener('resize', map); addEventListener('dragover', e => e.preventDefault());
   addEventListener('drop', e => { e.preventDefault(); const f = [...e.dataTransfer.files].find(f => /\.sav$/i.test(f.name)); if (f) load(f); });
 
+  // ---------- Dateien ----------
   const script = src => new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => no(new Error(src + ' fehlt')); document.head.append(s); });
   async function read(buf, name, prog) {
     try {
@@ -228,22 +271,23 @@
     }
   }
   async function load(f) {
-    const L = $('#load'), t = $('#loadtext'), b = $('#loadbar'); L.hidden = false; b.style.width = '0'; t.textContent = `Lese ${f.name} …`;
+    const L = $('#load'), t = $('#load span'), b = $('#load b'); L.hidden = false; b.style.width = '0'; t.textContent = `${f.name} wird gelesen`;
     try {
-      const s = await read(await f.arrayBuffer(), f.name.replace(/\.sav$/i, ''), p => { b.style.width = p * 100 + '%'; t.textContent = `Lese ${f.name}: ${nf(p * 100)} %`; });
-      const before = S.goals.filter(g => S.sum && Core.isDone(GD, S.sum, A, g)).length; S.sum = s; tip = 0; open = ''; calc(); save(); render();
-      const now = S.goals.filter(g => Core.isDone(GD, S.sum, A, g)).length; t.textContent = `${s.name} ist geladen.` + (now > before ? ` ${now - before} deiner Ziele ${now - before > 1 ? 'sind' : 'ist'} erledigt.` : ''); b.style.width = '100%'; setTimeout(() => { L.hidden = true; }, 6000);
-    } catch (err) { b.style.width = '0'; t.textContent = `${f.name} ließ sich nicht lesen. Speichere im Spiel neu und versuch es noch einmal. (${err.message.slice(0, 140)})`; }
+      const s = await read(await f.arrayBuffer(), f.name.replace(/\.sav$/i, ''), p => { b.style.width = p * 100 + '%'; }), old = S.sum, before = old ? R.map(x => x.id) : [], goal = S.main;
+      S.sum = s; S.tick = {}; open = null; const reached = old && goal && Core.isDone(GD, s, Core.analyze(GD, s, S.pur), goal); calc(); save(); L.hidden = true; lastView = ''; render();
+      const now = new Set(R.map(x => x.id)), done = before.filter(x => !now.has(x)).length;
+      toast(reached ? `Ziel erreicht: ${title(goal)}. Hier ist das nächste.` : done && S.main.id === goal?.id ? `${s.name} geladen, ${done} ${done > 1 ? 'Schritte' : 'Schritt'} weiter.` : `${s.name} geladen.`);
+    } catch (err) { b.style.width = '0'; t.textContent = `${f.name} ließ sich nicht lesen. Speichere im Spiel neu und wähl die neue Datei. (${err.message.slice(0, 120)})`; }
   }
   async function lang(f) {
     try {
       const b = await f.arrayBuffer(), u = new Uint8Array(b), t = new TextDecoder(u[0] === 255 && u[1] === 254 ? 'utf-16le' : 'utf-8').decode(b), N = {}, sh = c => c.replace(/^(Desc_|Recipe_|Build_|BP_)/, '').replace(/_C$/, '');
       for (const g of JSON.parse(t.replace(/^\uFEFF/, ''))) for (const c of g.Classes || []) { const n = c.mDisplayName, k = sh(c.ClassName || ''); if (!n) continue; if (/^Recipe_/.test(c.ClassName)) { if (GD.recipes[k]) N['R:' + k] = n.replace(/^Alternativ\w*:\s*/, ''); } else if (/^Build_/.test(c.ClassName)) { if (GD.bld[k]) N['B:' + k] = n; } else if (GD.items[k]) N[k] = n; }
-      if (!Object.keys(N).length) throw 0; S.names = N; save(); calc(); render();
-    } catch { $('#langmsg').textContent = 'Das ist keine passende Sprachdatei.'; }
+      if (!Object.keys(N).length) throw 0; S.names = N; save(); close(); calc(); render(); toast('Deutsche Namen sind aktiv.');
+    } catch { const m = $('#langmsg'); if (m) m.textContent = 'Das ist keine passende Sprachdatei. Sie heißt de-DE.json.'; }
   }
 
-  calc(); render(); new ResizeObserver(map).observe($('#map')); document.fonts?.ready.then(map); sync();
+  calc(); render(); document.fonts?.ready.then(map); sync();
   if ($('#file').files[0]) load($('#file').files[0]);
   if (location.hostname.endsWith('.github.io') || location.hostname === 'localhost') navigator.serviceWorker?.register('sw.js').catch(() => {}); // offline nutzbar
 })();

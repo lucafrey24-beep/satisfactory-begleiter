@@ -13,4 +13,11 @@ assert(ids.includes('power'), '300 MW bei 323 MW Volllast');
 assert.strictEqual(A.bal.OreIron.pm, 240);
 assert(!A.rec.has('IngotSteel') && A.rec.has('Rotor'), 'nur freigeschaltete Rezepte');
 assert(C.isDone(GD, { ...demo, done: 2 }, A, { id: 'phase:2' }) && !C.isDone(GD, demo, A, { id: 'phase:2' }));
+// Weg: Zutaten und Freischaltungen stehen immer vor dem Schritt, der sie braucht
+const W = C.route(GD, demo, A, G.find(g => g.id === 'phase:2')), at = id => W.findIndex(x => x.id === id);
+assert.strictEqual(W.at(-1).k, 'deliver');
+assert(at('ms:3-4') >= 0 && at('ms:3-4') < at('auto:SpaceElevatorPart_2'), 'Stahl vor Versatile Framework');
+assert(at('ms:4-1') >= 0 && at('ms:4-1') < at('auto:SpaceElevatorPart_3'), 'Tier 4 vor Automated Wiring');
+assert.strictEqual(new Set(W.map(x => x.id)).size, W.length, 'kein Schritt doppelt');
+for (const g of G) assert(C.route(GD, demo, A, g).length, 'Weg für ' + g.id);
 console.log('Auswertung: alle Tests bestanden');

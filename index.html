@@ -3,13 +3,14 @@
 <head>
 <meta charset="utf-8">
 <title>Satisfactory Begleiter</title>
-<meta name="claude:search" content="Begleit-App für das Fabrikspiel Satisfactory. Man lädt einen Spielstand (.sav) hoch, wählt daraus abgeleitete Ziele, plant Produktion, sieht Standorte und Engpässe auf einer Karte und prüft Strom und Transport. Schwarz-grüne Oberfläche mit weißer Schrift und einer kleinen Schraubenfigur namens Bolzen. Auch: Produktionsrechner, Savegame-Analyse, Factory Planner.">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="claude:search" content="Begleit-App für das Fabrikspiel Satisfactory. Man lädt einen Spielstand (.sav), wählt ein Ziel und bekommt den Weg dorthin Schritt für Schritt. Dazu Produktionsplaner, Karte mit Standorten und Engpässen, Strom und Transport. Dunkle Oberfläche in Schwarz, HGS-Grün und Mint, Roboto, Rauten auf einer Gate-Linie. Auch: Produktionsrechner, Savegame-Analyse, Factory Planner.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="description" content="Spielstand laden, Ziel wählen, Schritt für Schritt ans Ziel.">
 <meta name="color-scheme" content="dark">
-<meta name="description" content="Spielstand hochladen, Ziele wählen, Produktion planen.">
-<meta name="theme-color" content="#3c7a0c">
+<meta name="theme-color" content="#0d0f0e">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Begleiter">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
@@ -17,34 +18,40 @@
 <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
-<header>
-  <div class="bar">
-    <strong class="logo">Satisfactory Begleiter</strong>
-    <span id="saveinfo"></span>
-    <label class="btn light" for="file">Spielstand laden</label><input type="file" id="file" accept=".sav" class="vh">
-  </div>
-  <div id="load" hidden><div id="loadbar"></div><span id="loadtext"></span></div>
-</header>
-<section class="hero">
-  <div class="talk">
-    <svg id="bolzen" viewBox="0 0 150 190" role="img" aria-label="Bolzen, dein Begleiter">
-      <ellipse cx="75" cy="182" rx="46" ry="6" fill="#1d4204"/>
-      <path d="M46 150v22h20v-22zM84 150v22h20v-22z" fill="#1b1f1b"/><path d="M40 168h28v10H40zM82 168h28v10H82z" fill="#0b0d0b"/>
-      <path d="M38 78h74v78H38z" fill="#d9ded6"/><path d="M90 78h22v78H90z" fill="#aab3a5"/>
-      <path d="M38 92l74-8v8l-74 8zM38 110l74-8v8l-74 8zM38 128l74-8v8l-74 8zM38 146l74-8v8l-74 8z" fill="#7d8778"/>
-      <path d="M20 26 42 8h66l22 18v40l-22 16H42L20 66z" fill="#f4f6f2"/><path d="M108 8l22 18v40l-22 16z" fill="#b6bfb1"/><path d="M42 8h66l-6 8H48z" fill="#fff"/>
-      <rect x="36" y="30" width="72" height="34" rx="17" fill="#0b0d0b"/><g id="auge"><circle cx="72" cy="47" r="11" fill="#9be22d"/><circle cx="68" cy="43" r="3.5" fill="#fff"/></g>
-      <path d="M38 96c-20 2-26 16-24 32" fill="none" stroke="#1b1f1b" stroke-width="9" stroke-linecap="round"/><path d="M112 96c18-4 24-20 22-34" fill="none" stroke="#1b1f1b" stroke-width="9" stroke-linecap="round"/>
-      <circle cx="14" cy="130" r="8" fill="#f4f6f2"/><circle cx="134" cy="58" r="8" fill="#f4f6f2"/>
-    </svg>
-    <div class="say" id="say" aria-live="polite"></div>
-  </div>
-  <div class="mapbox"><canvas id="map" role="img" aria-label="Karte deiner Maschinen"></canvas><p id="mapkey"><i class="ok"></i>läuft <i class="mid"></i>gedrosselt <i class="bad"></i>steht oder wartet</p></div>
-</section>
-<nav id="tabs" class="scroll" aria-label="Bereiche"><a href="#ziele">Ziele</a><a href="#planer">Planer</a><a href="#fabrik">Fabrik</a><a href="#strom">Strom und Transport</a><a href="#spielstand">Spielstand</a></nav>
-<main id="main"></main>
-<datalist id="itemlist"></datalist>
-<footer>Inoffizielles Fanprojekt, nicht mit Coffee Stain Studios verbunden. Spieldaten: SatisfactoryTools (Stand 1.0). Dein Spielstand wird nur in deinem Browser gelesen.</footer>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><defs>
+<!-- Maschinen: eigene Zeichnungen aus Lucas und Claudes Fabrikplan -->
+<symbol id="ic-miner" viewBox="0 0 64 64"><path d="M6 50H58"/><path d="M22 50L32 10L42 50"/><path d="M25 36H39M28 24H36"/><path d="M28 50H36L32 62Z" fill="currentColor" stroke="none"/><path d="M26 10H38"/></symbol>
+<symbol id="ic-smelter" viewBox="0 0 64 64"><rect x="14" y="22" width="36" height="32" rx="3"/><rect x="38" y="6" width="9" height="16"/><path d="M24 54V44a8 8 0 0 1 16 0V54"/><path d="M28 54c0-6 4-6 4-11c3 3 5 6 4 11Z" fill="currentColor" stroke="none"/><path d="M2 38H12M52 42H62"/></symbol>
+<symbol id="ic-constructor" viewBox="0 0 64 64"><rect x="12" y="18" width="40" height="30" rx="3"/><path d="M12 30H52"/><rect x="27" y="30" width="10" height="12"/><path d="M32 18V6M25 6H39"/><path d="M20 48V56M44 48V56"/><path d="M2 40H10M54 40H62"/></symbol>
+<symbol id="ic-assembler" viewBox="0 0 64 64"><rect x="8" y="46" width="48" height="10" rx="2"/><path d="M20 46V30L33 18"/><path d="M44 46V32L31 20"/><circle cx="33" cy="17" r="4"/><path d="M4 51H8M56 51H60"/></symbol>
+<symbol id="ic-foundry" viewBox="0 0 64 64"><path d="M14 20H50L45 50H19Z"/><path d="M14 20C14 14 50 14 50 20"/><path d="M26 44c0-7 6-7 6-14c4 4 7 9 6 14Z" fill="currentColor" stroke="none"/><path d="M20 50L16 60M44 50L48 60"/></symbol>
+<symbol id="ic-manufacturer" viewBox="0 0 64 64"><rect x="6" y="14" width="52" height="38" rx="3"/><path d="M6 28H58"/><rect x="14" y="34" width="8" height="8"/><rect x="28" y="34" width="8" height="8"/><rect x="42" y="34" width="8" height="8"/><path d="M18 14V6M32 14V6M46 14V6"/><path d="M14 52V58M50 52V58"/></symbol>
+<symbol id="ic-refinery" viewBox="0 0 64 64"><rect x="10" y="12" width="16" height="44" rx="8"/><rect x="38" y="26" width="16" height="30" rx="4"/><path d="M26 22H46V26M26 44H38M10 30H26"/><path d="M4 56H60"/></symbol>
+<symbol id="ic-coal" viewBox="0 0 64 64"><rect x="8" y="30" width="34" height="26" rx="2"/><rect x="46" y="12" width="9" height="44"/><circle cx="25" cy="43" r="8"/><path d="M25 35V51M17 43H33"/><circle cx="50" cy="8" r="3" fill="currentColor" stroke="none"/></symbol>
+<symbol id="ic-fuel" viewBox="0 0 64 64"><rect x="8" y="30" width="34" height="26" rx="2"/><rect x="46" y="16" width="9" height="40"/><path d="M25 34c-5 6-7 9-7 12a7 7 0 0 0 14 0c0-3-2-6-7-12Z" fill="currentColor" stroke="none"/></symbol>
+<symbol id="ic-nuclear" viewBox="0 0 64 64"><path d="M18 58C24 42 24 28 19 12H45C40 28 40 42 46 58Z"/><path d="M22 38H42"/><circle cx="32" cy="48" r="3" fill="currentColor" stroke="none"/><circle cx="26" cy="7" r="3"/><circle cx="38" cy="5" r="3"/></symbol>
+<symbol id="ic-biomass" viewBox="0 0 64 64"><path d="M12 52C10 28 26 12 52 10C54 36 40 52 12 52Z"/><path d="M12 52L36 28"/></symbol>
+<symbol id="ic-pump" viewBox="0 0 64 64"><path d="M32 6c-12 15-18 24-18 33a18 18 0 0 0 36 0c0-9-6-18-18-33Z"/><path d="M24 40a8 8 0 0 0 8 8"/></symbol>
+<symbol id="t-weg" viewBox="0 0 28 28"><path d="M14 3v5M14 20v5" /><path d="M14 8l6 6-6 6-6-6z" fill="currentColor"/></symbol>
+<symbol id="t-planer" viewBox="0 0 28 28"><rect x="5" y="4" width="18" height="20" rx="3"/><path d="M9 9h10M9 15h3M9 19h3M16 15h3M16 19h3"/></symbol>
+<symbol id="t-fabrik" viewBox="0 0 28 28"><path d="M4 24V12l6 4v-4l6 4V5h6v19z"/></symbol>
+<symbol id="t-strom" viewBox="0 0 28 28"><path d="M16 3L6 16h7l-1 9 10-13h-7z"/></symbol>
+<symbol id="t-mehr" viewBox="0 0 28 28"><path d="M5 8h18M5 14h18M5 20h12"/></symbol>
+</defs></svg>
+<a class="skip" href="#main">Zum Inhalt springen</a>
+<aside id="side">
+  <p class="brand"><i></i>Begleiter</p>
+  <nav id="tabs" aria-label="Hauptnavigation"><span class="pill" aria-hidden="true"></span></nav>
+  <p class="sign">Luca × <b>Claude</b></p>
+</aside>
+<div id="page">
+  <header id="bar"><p class="brand"><i></i>Begleiter</p><button id="chip" type="button" data-a="saveSheet"></button></header>
+  <div id="load" role="status" hidden><b></b><span></span></div>
+  <main id="main" tabindex="-1"></main>
+</div>
+<input type="file" id="file" accept=".sav" class="vh" tabindex="-1" aria-label="Spielstand wählen"><input type="file" id="lang" accept=".json" class="vh" tabindex="-1" aria-label="Sprachdatei wählen">
+<dialog id="sheet" aria-labelledby="sheet-h"></dialog>
+<div id="toast" role="status" hidden></div>
 <script src="js/planner.js"></script><script src="js/core.js"></script><script src="js/demo.js"></script><script src="js/app.js"></script>
 </body>
 </html>

@@ -22,7 +22,7 @@ const Core = (() => {
   };
   const ORDER = Object.keys(WHY), TIER = [2, 4, 6, 8, 9, 9, 9];
   const PUR = [1, .5, 1, 2], BELT = [0, 60, 120, 270, 480, 780, 1200];
-  const ST = ['läuft', 'Material fehlt', 'gedrosselt', 'pausiert', 'kein Rezept', 'kein Strom'];
+  const ST = ['voll', 'ohne Material', 'gedrosselt', 'pausiert', 'ohne Rezept', 'ohne Strom'];
   const LIMIT = { OreIron: 92100, OreCopper: 36900, Stone: 69900, Coal: 42300, OreGold: 15000, LiquidOil: 12600, RawQuartz: 13500, Sulfur: 10800, OreBauxite: 12300, OreUranium: 2100, NitrogenGas: 12000, SAM: 10200 };
   const rawCost = { Water: .001 }; for (const i in LIMIT) rawCost[i] = 1e4 / LIMIT[i];
   for (const i of ['Leaves', 'Wood', 'Mycelia', 'HogParts', 'SpitterParts', 'StingerParts', 'HatcherParts', 'Crystal', 'Crystal_mk2', 'Crystal_mk3']) rawCost[i] = 50;
@@ -148,6 +148,49 @@ const Core = (() => {
     return false;
   }
 
+  // Hauptrezept eines Teils: Standardrezept, das dieses Teil als erstes Produkt hat
+  const mainRecipe = (GD, i) => { const c = Object.keys(GD.recipes).filter(r => !GD.recipes[r].a && Object.keys(GD.recipes[r].o)[0] === i && !/^Unpackage/.test(r) && GD.recipes[r].m !== 'Converter'); return GD.recipes[c.find(r => r === i) || c[0]]; };
+  const unlocker = (GD, i) => GD.ms.find(m => m.r.some(r => GD.recipes[r].o[i] && !GD.recipes[r].a)) || GD.mam.find(m => m.r.some(r => GD.recipes[r].o[i] && !GD.recipes[r].a));
+
+  // Weg zum Ziel: alle Schritte in der Reihenfolge, in der sie möglich werden.
+  // auto = Teil automatisieren (with = Zwischenteile, die auch noch fehlen), ms/mam = freischalten, deliver = Aufzug beliefern
+  function route(GD, s, A, goal) {
+    const steps = [], seen = new Set(), raw = i => i in rawCost, need = {};
+    const made = i => !!A.bal[i]?.makers;
+    const tight = items => { // vorhandene Zutaten, die unter Volllast schon jetzt nicht reichen
+      const out = [], v = new Set(), go = i => { if (v.has(i) || raw(i)) return; v.add(i); const b = A.bal[i]; if (b?.makers && b.cm - b.pm > .5) out.push(i); Object.keys(mainRecipe(GD, i)?.i || {}).forEach(go); };
+      items.forEach(go); return out;
+    };
+    const unlock = m => {
+      const t = GD.ms.includes(m) ? 'ms' : 'mam', id = t + ':' + m.id;
+      if (seen.has(id) || s.schem.includes(m.id)) return;
+      seen.add(id);
+      const ps = parts(A, m.c, s.paidOff[m.id]);
+      ps.forEach(p => { if (GD.items[p.item] && p.left) { need[p.item] = (need[p.item] || 0) + p.left; ensure(p.item); } });
+      steps.push({ id, k: t, m, parts: ps, p: prog(ps) });
+    };
+    function ensure(i, child) { // liefert Zwischenteile, die in den übergeordneten Schritt gehören
+      if (raw(i) || seen.has(i) || !GD.items[i]) return [];
+      seen.add(i);
+      if (!A.makes.has(i)) { const u = unlocker(GD, i); if (u) unlock(u); }
+      if (made(i)) return [];
+      const r = mainRecipe(GD, i), sub = Object.keys(r?.i || {}).flatMap(x => ensure(x, true));
+      if (child) return [...sub, i];
+      steps.push({ id: 'auto:' + i, k: 'auto', item: i, with: sub, tight: tight([i]) });
+      return [];
+    }
+    const [t, ...q] = goal.id.split(':'), v = q.join(':');
+    if (t === 'phase') {
+      const ph = PHASES[+v], ps = parts(A, ph.c, s.target === +v ? s.paid : {});
+      ps.forEach(p => { if (p.left) { need[p.item] = (need[p.item] || 0) + p.left; ensure(p.item); } });
+      steps.push({ id: goal.id, k: 'deliver', parts: ps, p: prog(ps) });
+    } else if (t === 'ms' || t === 'mam') unlock((t === 'ms' ? GD.ms : GD.mam).find(m => m.id === v));
+    else if (t === 'auto' || t === 'own') { ensure(goal.item); if (t === 'own' && !steps.some(x => x.item === goal.item)) steps.push({ id: 'auto:' + goal.item, k: 'auto', item: goal.item, with: [], tight: tight([goal.item]), more: true }); }
+    else steps.push({ id: goal.id, k: t === 'power' ? 'power' : 'fix', jam: goal.jam });
+    for (const x of steps) if (x.k === 'auto') x.need = need[x.item] || 0;
+    return steps;
+  }
+
   function advice(GD, s, A, all) {
     const a = [], n = A.net, by = t => all.filter(g => g.type === t), num = x => Math.round(x).toLocaleString('de-DE');
     const ready = all.find(g => (g.type === 'meilenstein' || g.type === 'aufzug') && g.parts.length && g.parts.every(p => !p.left));
@@ -163,6 +206,6 @@ const Core = (() => {
     if (s.coupons > 4) a.push({ h: `${s.coupons} Coupons sind noch nicht ausgegeben.`, t: 'Im AWESOME Shop bekommst du dafür Bauteile und Teile.' });
     return a;
   }
-  return { PHASES, ST, BELT, rawCost, rate, stock, balance, analyze, goals, isDone, advice, parts, prog, recipeSet };
+  return { PHASES, ST, BELT, rawCost, rate, stock, balance, analyze, goals, route, unlocker, isDone, advice, parts, prog, recipeSet };
 })();
 if (typeof module !== 'undefined') module.exports = Core;

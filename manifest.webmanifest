@@ -1,13 +1,13 @@
 {
   "name": "Satisfactory Begleiter",
   "short_name": "Begleiter",
-  "description": "Spielstand hochladen, Ziele wählen, Produktion planen.",
+  "description": "Spielstand laden, Ziel wählen, Schritt für Schritt ans Ziel.",
   "lang": "de",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#0b0d0b",
-  "theme_color": "#3c7a0c",
+  "background_color": "#0d0f0e",
+  "theme_color": "#0d0f0e",
   "icons": [
     {
       "src": "icons/icon.svg",
