@@ -27,6 +27,9 @@ const Extract = (() => {
       }
       return r;
     };
+    // Ab Spielstand-Version 60 fehlen die Verweise auf Inventare, die Bauteile hängen dann nur noch in der Komponentenliste
+    const comp = (o, prop, name) => ref(o, prop) || o.components?.find(c => c.pathName.toLowerCase().endsWith('.' + name.toLowerCase()))?.pathName || `${o.instanceName}.${name}`;
+    const allowed = path => { const a = by.get(path) && val(by.get(path), 'mAllowedItemDescriptors'); return a?.length === 1 ? short(a[0].pathName) : ''; };
     const add = (t, s) => { for (const k in s) t[k] = (t[k] || 0) + s[k]; };
 
     // Fortschritt
@@ -76,15 +79,15 @@ const Extract = (() => {
       const k = short(o.typePath), t = o.transform?.translation || { x: 0, y: 0, z: 0 };
       const veh = /BP_(FreightWagon|Locomotive|DroneTransport|Truck|Tractor|FluidTruck|Explorer)_C$/.exec(o.typePath);
       if (veh) { vehicles[veh[1]] = (vehicles[veh[1]] || 0) + 1; continue; }
-      if (/^Char_Player/.test(k)) { add(player, inv(ref(o, 'mInventory') || o.instanceName + '.inventory')); players.push([Math.round(t.x / 100), Math.round(t.y / 100)]); continue; }
+      if (/^Char_Player/.test(k)) { add(player, inv(comp(o, 'mInventory', 'inventory'))); players.push([Math.round(t.x / 100), Math.round(t.y / 100)]); continue; }
       if (!/Build_/.test(o.typePath)) continue;
       counts[k] = (counts[k] || 0) + 1;
-      if (/^Storage(Container|Integrated|Player)|^CentralStorage/.test(k)) add(store, inv(ref(o, 'mStorageInventory')));
+      if (/^Storage(Container|Integrated|Player)|^CentralStorage/.test(k)) add(store, inv(comp(o, 'mStorageInventory', 'StorageInventory')));
       const c = circuitOf(o), bld = GD.bld[k];
       const clock = +(val(o, 'mCurrentPotential') ?? 1), boost = +(val(o, 'mCurrentProductionBoost') ?? 1);
       const md = +(val(o, 'mLastProductivityMeasurementDuration') ?? 0), mp = +(val(o, 'mLastProductivityMeasurementProduceDuration') ?? 0);
       const prod = md > 0 ? Math.min(1, mp / md) : -1;
-      const pw = by.get(ref(o, 'mPowerInfo')); if (pw && c) N(c).now += +(val(pw, 'mTargetConsumption') ?? 0);
+      const pw = by.get(comp(o, 'mPowerInfo', 'powerInfo')); if (pw && c) N(c).now += +(val(pw, 'mTargetConsumption') ?? 0);
       const m = { t: '', k, x: Math.round(t.x / 100), y: Math.round(t.y / 100), z: Math.round(t.z / 100), r: '', clock, boost, prod, c, st: 0, w: '', mw: 0, rate: 0, p: 0, node: '' };
       const load = mw => mw * clock ** 1.321929 * boost ** 2, paused = val(o, 'mIsProductionPaused') === true;
       if (/^Generator/.test(k)) {
@@ -99,9 +102,9 @@ const Extract = (() => {
       if (/^AlienPowerBuilding/.test(k) && c) N(c).cap += 500;
       if (/^PowerStorage/.test(k) && c) N(c).bat += +(val(o, 'mPowerStore') ?? 0);
       if (EXT[k]) {
-        const node = ref(o, 'mExtractableResource'), [res, p] = purity(node), wasser = k === 'WaterPump';
+        const node = ref(o, 'mExtractableResource'), [res, p] = purity(node), wasser = k === 'WaterPump', out = comp(o, 'mOutputInventory', 'OutputInventory');
         m.t = 'e'; m.p = wasser ? 2 : p; m.node = wasser ? '' : tail(node);
-        m.r = wasser ? 'Water' : k === 'OilPump' ? 'LiquidOil' : res || Object.keys(inv(ref(o, 'mOutputInventory')))[0] || '';
+        m.r = wasser ? 'Water' : k === 'OilPump' ? 'LiquidOil' : res || Object.keys(inv(out))[0] || allowed(out);
         m.rate = EXT[k] * PUR[m.p] * clock; m.mw = load(bld?.mw || 0);
         m.st = paused ? 3 : !c && k !== 'FrackingExtractor' ? 5 : prod >= 0 && prod < .9 ? 2 : 0;
         if (c) N(c).max += m.mw;
@@ -112,7 +115,7 @@ const Extract = (() => {
         m.t = 'p'; m.r = r; m.mw = R ? load(R.mw) : 0;
         if (!r) m.st = 4; else if (paused) m.st = 3; else if (!c) m.st = 5;
         else if (prod >= 0 && prod < .9 && R) {
-          const have = inv(ref(o, 'mInputInventory')), miss = Object.keys(R.i).filter(i => (have[i] || 0) < R.i[i]);
+          const have = inv(comp(o, 'mInputInventory', 'InputInventory')), miss = Object.keys(R.i).filter(i => (have[i] || 0) < R.i[i]);
           m.st = miss.length ? 1 : 2;
           if (miss.length) m.w = miss.sort((a, b) => (have[a] || 0) / R.i[a] - (have[b] || 0) / R.i[b])[0];
         }
