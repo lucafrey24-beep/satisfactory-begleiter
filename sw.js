@@ -1,6 +1,6 @@
 // Offline-Betrieb wie bei SATZ und PFAD: zuerst Netzwerk (immer die neueste Version), nach 3 s Zwischenspeicher.
 // Bei jeder Veröffentlichung CACHE erhöhen, damit installierte Apps die alten Dateien verwerfen.
-const CACHE = 'begleiter-v2.1.0';
+const CACHE = 'begleiter-v2.1.1';
 const FILES = ['./', 'index.html', 'css/style.css', 'js/app.js', 'js/research.js', 'js/core.js', 'js/planner.js', 'js/demo.js', 'js/extract.js', 'js/worker.js', 'js/parser.js', 'js/data.json', 'manifest.webmanifest',
   'fonts/roboto-latin-400-normal.woff2', 'fonts/roboto-latin-500-normal.woff2', 'fonts/roboto-latin-700-normal.woff2', 'fonts/roboto-latin-900-normal.woff2',
   'icons/icon.svg', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png'];
