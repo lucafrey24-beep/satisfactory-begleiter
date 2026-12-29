@@ -3,6 +3,7 @@
 Web-App, die neben Satisfactory läuft: Spielstand (`.sav`) laden, Ziel wählen, Schritt für Schritt ans Ziel.
 
 - **Weg:** Aus dem Spielstand und deinem Ziel entsteht eine Reihenfolge: was automatisieren, was freischalten, was abliefern. Nach dem nächsten Laden rücken die Schritte weiter.
+- **Forschungsplan:** ordnet jede offene MAM-Forschung der frühesten sinnvollen Stelle im Weg zu und rechnet ihr Material auf die Schritte drauf. Umfang wählbar, einzelne Forschungen zu- und abschaltbar.
 - **Planer:** rechnet nur mit freigeschalteten Rezepten, auf Wunsch mit deinem vorhandenen Überschuss.
 - **Fabrik:** Karte, Engpässe mit Ursache, Standorte, Bilanz je Teil.
 - **Strom:** Netzreserve, Generatoren, Züge, Drohnen, Lkw.
@@ -33,6 +34,7 @@ Designsystem „Luca & Claude“: Roboto, fast schwarzer Grund, HGS-Grün `#0070
 |---|---|
 | `js/app.js` | Oberfläche |
 | `js/core.js` | Auswertung: Bilanz, Standorte, Engpässe, Ziele, Weg (`route`) |
+| `js/research.js` | Forschung: Voraussetzungen, Nutzen, Wichtigkeit |
 | `js/planner.js` | Rechenkern des Planers (dualer Simplex) |
 | `js/extract.js`, `js/worker.js` | Spielstand auslesen |
 | `js/data.json` | Spieldaten, erzeugt mit `tools/build_data.py` |
@@ -43,6 +45,7 @@ Designsystem „Luca & Claude“: Roboto, fast schwarzer Grund, HGS-Grün `#0070
 
 - Spieldaten haben den Stand 1.0. Teile und Maschinen aus Mods zählen nicht mit.
 - Die Reinheit der Vorkommen steht nur in zufällig verteilten Welten (ab 1.2) im Spielstand. Sonst rechnet die App mit „normal“, bis du sie setzt.
+- Die Voraussetzungen im Forschungsbaum fehlen in den Spieldaten. Sie sind abgeleitet und an fünf Spielständen geprüft (71 von 87 belegt).
 - Kostenfaktoren aus den Spielmodi von 1.2 werden nicht berücksichtigt.
 
 ---

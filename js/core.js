@@ -2,6 +2,7 @@
 // Machine-Felder: 0 Art (p/e/g), 1 Klasse, 2-4 Position (m), 5 Rezept/Rohstoff/Brennstoff, 6 Takt, 7 Boost,
 // 8 Auslastung (-1 = unbekannt), 9 Stromnetz, 10 Status, 11 fehlendes Teil, 12 MW, 13 Rate, 14 Reinheit, 15 Knoten
 const Core = (() => {
+  const RES = typeof RESEARCH !== 'undefined' ? RESEARCH : require('./research.js');
   const PHASES = [null,
     { n: 'Distribution Platform', c: { SpaceElevatorPart_1: 50 }, u: 'Tier 3 und 4' },
     { n: 'Construction Dock', c: { SpaceElevatorPart_1: 1000, SpaceElevatorPart_2: 1000, SpaceElevatorPart_3: 100 }, u: 'Tier 5 und 6' },
@@ -149,28 +150,45 @@ const Core = (() => {
   }
 
   // Hauptrezept eines Teils: Standardrezept, das dieses Teil als erstes Produkt hat
-  const mainRecipe = (GD, i) => { const c = Object.keys(GD.recipes).filter(r => !GD.recipes[r].a && Object.keys(GD.recipes[r].o)[0] === i && !/^Unpackage/.test(r) && GD.recipes[r].m !== 'Converter'); return GD.recipes[c.find(r => r === i) || c[0]]; };
+  const MAIN = new Map();
+  const mainRecipe = (GD, i) => {
+    if (!MAIN.has(i)) { const c = Object.values(GD.recipes).filter(r => r.o[i] && !(Object.keys(r.i).some(x => /^Packaged/.test(x)) && Object.keys(r.o).length > 1) && r.m !== 'Converter'), first = r => Object.keys(r.o)[0] === i; MAIN.set(i, GD.recipes[i]?.o[i] && !GD.recipes[i].a ? GD.recipes[i] : c.find(r => !r.a && first(r)) || c.find(r => !r.a) || c.find(first)); }
+    return MAIN.get(i);
+  };
   const unlocker = (GD, i) => GD.ms.find(m => m.r.some(r => GD.recipes[r].o[i] && !GD.recipes[r].a)) || GD.mam.find(m => m.r.some(r => GD.recipes[r].o[i] && !GD.recipes[r].a));
 
   // Weg zum Ziel: alle Schritte in der Reihenfolge, in der sie möglich werden.
-  // auto = Teil automatisieren (with = Zwischenteile, die auch noch fehlen), ms/mam = freischalten, deliver = Aufzug beliefern
-  function route(GD, s, A, goal) {
-    const steps = [], seen = new Set(), raw = i => i in rawCost, need = {};
+  // auto = Teil automatisieren (with = Zwischenteile, die auch noch fehlen), ms/mam = freischalten, lab = eingeplante Forschung, deliver = Aufzug beliefern
+  // sel = Kennungen der Forschungen, die eingeplant werden sollen
+  function route(GD, s, A, goal, sel) {
+    const force = new Set();
+    for (let k = 0; ; k++) { // Reicht das Lager nicht für alle Schritte zusammen, kommt die Herstellung als Schritt dazu
+      const steps = plain(GD, s, A, goal, force, sel?.ids.size);
+      if (sel) labs(GD, s, A, steps, sel);
+      const miss = allocate(GD, A, steps).filter(i => !force.has(i));
+      if (!miss.length || k > 5) return steps;
+      miss.forEach(i => force.add(i));
+    }
+  }
+  const collected = (GD, i) => rawCost[i] === 50 || (!(i in rawCost) && !mainRecipe(GD, i) && !Object.values(GD.recipes).some(r => r.o[i]));
+
+  function plain(GD, s, A, goal, force, mam) {
+    const steps = [], seen = new Set(), raw = i => i in rawCost;
     const made = i => !!A.bal[i]?.makers;
     const tight = items => { // vorhandene Zutaten, die unter Volllast schon jetzt nicht reichen
       const out = [], v = new Set(), go = i => { if (v.has(i) || raw(i)) return; v.add(i); const b = A.bal[i]; if (b?.makers && b.cm - b.pm > .5) out.push(i); Object.keys(mainRecipe(GD, i)?.i || {}).forEach(go); };
       items.forEach(go); return out;
     };
+    const cost = ps => ps.forEach(p => { if (GD.items[p.item] && (p.left || force.has(p.item))) ensure(p.item); });
     const unlock = m => {
       const t = GD.ms.includes(m) ? 'ms' : 'mam', id = t + ':' + m.id;
       if (seen.has(id) || s.schem.includes(m.id)) return;
       seen.add(id);
       const ps = parts(A, m.c, s.paidOff[m.id]);
-      ps.forEach(p => { if (GD.items[p.item] && p.left) { need[p.item] = (need[p.item] || 0) + p.left; ensure(p.item); } });
-      steps.push({ id, k: t, m, parts: ps, p: prog(ps) });
+      cost(ps); steps.push({ id, k: t, m, parts: ps });
     };
     function ensure(i, child) { // liefert Zwischenteile, die in den übergeordneten Schritt gehören
-      if (raw(i) || seen.has(i) || !GD.items[i]) return [];
+      if (raw(i) || seen.has(i) || !GD.items[i] || collected(GD, i)) return [];
       seen.add(i);
       if (!A.makes.has(i)) { const u = unlocker(GD, i); if (u) unlock(u); }
       if (made(i)) return [];
@@ -179,16 +197,87 @@ const Core = (() => {
       steps.push({ id: 'auto:' + i, k: 'auto', item: i, with: sub, tight: tight([i]) });
       return [];
     }
+    if (mam && !s.schem.includes('1-3')) unlock(GD.ms.find(m => m.id === '1-3')); // ohne Field Research kein MAM
     const [t, ...q] = goal.id.split(':'), v = q.join(':');
-    if (t === 'phase') {
-      const ph = PHASES[+v], ps = parts(A, ph.c, s.target === +v ? s.paid : {});
-      ps.forEach(p => { if (p.left) { need[p.item] = (need[p.item] || 0) + p.left; ensure(p.item); } });
-      steps.push({ id: goal.id, k: 'deliver', parts: ps, p: prog(ps) });
-    } else if (t === 'ms' || t === 'mam') unlock((t === 'ms' ? GD.ms : GD.mam).find(m => m.id === v));
+    if (t === 'phase') { const ps = parts(A, PHASES[+v].c, s.target === +v ? s.paid : {}); cost(ps); steps.push({ id: goal.id, k: 'deliver', parts: ps }); }
+    else if (t === 'ms' || t === 'mam') unlock((t === 'ms' ? GD.ms : GD.mam).find(m => m.id === v));
     else if (t === 'auto' || t === 'own') { ensure(goal.item); if (t === 'own' && !steps.some(x => x.item === goal.item)) steps.push({ id: 'auto:' + goal.item, k: 'auto', item: goal.item, with: [], tight: tight([goal.item]), more: true }); }
     else steps.push({ id: goal.id, k: t === 'power' ? 'power' : 'fix', jam: goal.jam });
-    for (const x of steps) if (x.k === 'auto') x.need = need[x.item] || 0;
     return steps;
+  }
+
+  // Forschung einplanen: früh genug, um davon zu profitieren, aber erst, wenn alle Teile zu bekommen sind.
+  // Je Bauschritt höchstens zwei Bäume, Wichtiges zuerst. Lange Einzelfertigung (über MAXH Maschinenstunden) wartet, bis das Teil automatisch läuft.
+  const MAXH = 1, PER = 2;
+  const openLabs = (GD, s) => GD.mam.filter(m => RES[m.id] && !s.schem.includes(m.id) && Object.keys(m.c).every(i => GD.items[i]));
+  function labs(GD, s, A, steps, sel) {
+    const inWay = new Set(steps.filter(x => x.k === 'mam').map(x => x.m.id)), all = openLabs(GD, s).filter(m => !inWay.has(m.id)), by = new Map(all.map(m => [m.id, m])), want = new Set();
+    const add = id => { if (!by.has(id) || want.has(id)) return; want.add(id); for (const g of RES[id].n) if (!g.some(x => s.schem.includes(x) || want.has(x) || inWay.has(x))) add(g[0]); };
+    all.forEach(m => sel.ids.has(m.id) && add(m.id));
+    const know = new Set(A.makes), auto = new Set(Object.keys(A.bal).filter(i => A.bal[i].makers)), done = new Set(s.schem), GATE = { LiquidOil: '5-1', OreBauxite: '7-1', NitrogenGas: '8-2', OreUranium: '8-1' };
+    const learn = m => m.r.forEach(r => Object.keys(GD.recipes[r].o).forEach(i => know.add(i)));
+    const can = (i, v = new Set()) => { if (auto.has(i)) return true; if (i in rawCost) return !GATE[i] || done.has(GATE[i]); if (collected(GD, i)) return true; if (!know.has(i) || v.has(i)) return false; const n = new Set(v).add(i); return Object.keys(mainRecipe(GD, i)?.i || { '?': 1 }).every(x => can(x, n)); };
+    const pool = { ...A.have }, hours = (i, n, d = 0) => { // Einzelfertigung auf einer Maschine je Teil
+      const q = Math.max(0, n - (d ? 0 : pool[i] || 0)), r = !auto.has(i) && !(i in rawCost) && !collected(GD, i) && mainRecipe(GD, i);
+      if (i in rawCost && rawCost[i] !== 50 && i !== 'Water' && !auto.has(i)) return q / 3600; // erst abbauen: ein Miner Mk.1 auf normalem Knoten
+      return !r || d > 20 ? 0 : q / r.o[i] * r.t / 3600 + Object.keys(r.i).reduce((a, x) => a + hours(x, q * r.i[x] / r.o[i], d + 1), 0);
+    };
+    const effort = m => Object.entries(m.c).reduce((a, [i, n]) => a + hours(i, n), 0), pre = id => RES[id].n.every(g => g.some(x => done.has(x)));
+    const parts1 = m => Object.keys(m.c).every(i => can(i)), cheap = m => RES[m.id].w === 1 || sel.must.has(m.id) || effort(m) <= MAXH;
+    const mam = () => done.has('1-3'), book = m => { want.delete(m.id); done.add(m.id); learn(m); for (const i in m.c) pool[i] = Math.max(0, (pool[i] || 0) - m.c[i]); };
+    const mk = ids => { const c = {}; ids.forEach(m => { for (const i in m.c) c[i] = (c[i] || 0) + m.c[i]; }); return { id: 'lab:' + ids[0].id, k: 'lab', list: ids, parts: parts(A, c) }; };
+    const now = [], rank = (a, b) => RES[a].w - RES[b].w, out = [];
+    // Was sofort aus dem Lager geht, kommt zuerst
+    for (let ch = mam(); ch;) { ch = false; for (const id of [...want].sort(rank)) { const m = by.get(id); if (pre(id) && Object.entries(m.c).every(([i, n]) => (pool[i] || 0) >= n)) { book(m); now.push(m); ch = true; } } }
+    if (now.length) out.push({ ...mk(now), now: true });
+    const batch = tree => { // alles, was dieser Baum jetzt hergibt, auch hintereinander
+      const got = [], d = new Set(done), kn = new Set(know);
+      for (let ch = true; ch;) { ch = false; for (const id of [...want].sort(rank)) { const m = by.get(id); if (RES[id].t !== tree || got.includes(m) || !pre(id) || !parts1(m) || !cheap(m)) continue; got.push(m); done.add(id); learn(m); ch = true; } }
+      const res = [...got]; done.clear(); d.forEach(x => done.add(x)); know.clear(); kn.forEach(x => know.add(x));
+      return res;
+    };
+    const fill = (last, after) => { for (let n = 0; n < PER || last; n++) {
+        const c = [...new Set([...want].map(id => RES[id].t))].map(batch).filter(g => g.length).sort((a, b) => Math.min(...a.map(m => RES[m.id].w)) - Math.min(...b.map(m => RES[m.id].w)) || a.reduce((q, m) => q + effort(m), 0) - b.reduce((q, m) => q + effort(m), 0));
+        if (!c.length) break;
+        c[0].forEach(book); out.push({ ...mk(c[0]), tree: RES[c[0][0].id].t, after });
+    } };
+    if (steps.length === 1 && mam()) fill(true, null);
+    steps.forEach((x, k) => {
+      out.push(x);
+      if (x.m) { done.add(x.m.id); learn(x.m); }
+      if (x.k === 'auto') [...x.with, x.item].forEach(i => { auto.add(i); know.add(i); });
+      if (k >= steps.length - 1 || !mam()) return;
+      fill(k === steps.length - 2, x);
+    });
+    steps.splice(0, steps.length, ...out);
+    steps.later = [...want].map(id => { const m = by.get(id), miss = Object.keys(m.c).filter(i => !can(i)), wait = RES[id].n.filter(g => !g.some(x => done.has(x))).map(g => GD.mam.find(y => y.id === g[0])); return { m, miss, wait, h: miss.length || wait.length ? 0 : effort(m) }; });
+  }
+
+  // Lager der Reihe nach auf die Schritte verteilen und den Bedarf zusammenzählen. Liefert Teile, für die noch eine Herstellung fehlt.
+  function allocate(GD, A, steps) {
+    const pool = { ...A.have }, need = {}, lab = {}, autos = new Set(steps.filter(x => x.k === 'auto').map(x => x.item)), sub = new Set(steps.flatMap(x => x.with || [])), miss = new Set(), ex = { make: {}, craft: {}, get: {}, raw: {} }, plus = (o, i, n) => { o[i] = (o[i] || 0) + n; };
+    const source = i => A.bal[i]?.makers || autos.has(i) || sub.has(i);
+    const toRaw = (i, n, d = 0) => { const r = !(i in rawCost) && !collected(GD, i) && mainRecipe(GD, i); if (!r || d > 25) { if (i !== 'Water') plus(ex.raw, i, n); return; } for (const x in r.i) toRaw(x, n * r.i[x] / r.o[i], d + 1); };
+    const forLab = (i, n) => { // aus der Produktion, einmalig herstellen oder sammeln
+      if (source(i)) { plus(ex.make, i, n); plus(need, i, n); plus(lab, i, n); return; }
+      const r = !(i in rawCost) && !collected(GD, i) && mainRecipe(GD, i);
+      if (!r) { plus(ex.get, i, n); return; }
+      plus(ex.craft, i, n);
+      for (const x in r.i) { const q = n * r.i[x] / r.o[i], h = Math.min(q, pool[x] || 0); pool[x] = (pool[x] || 0) - h; if (q - h > 1e-6) forLab(x, q - h); }
+    };
+    for (const x of steps) {
+      if (!x.parts) continue;
+      for (const p of x.parts) {
+        p.have = Math.min(p.need - p.paid, Math.floor(pool[p.item] || 0)); pool[p.item] = (pool[p.item] || 0) - p.have; p.left = p.need - p.paid - p.have;
+        if (!p.left) continue;
+        if (x.k === 'lab') { p.how = source(p.item) ? 'make' : p.item in rawCost || collected(GD, p.item) ? 'get' : 'craft'; forLab(p.item, p.left); toRaw(p.item, p.left); }
+        else { plus(need, p.item, p.left); if (!source(p.item) && !(p.item in rawCost) && !collected(GD, p.item) && GD.items[p.item]) miss.add(p.item); }
+      }
+      x.p = prog(x.parts);
+    }
+    for (const x of steps) if (x.k === 'auto') { x.need = Math.ceil(need[x.item] || 0); x.lab = Math.ceil(lab[x.item] || 0); }
+    steps.extra = ex;
+    return [...miss];
   }
 
   function advice(GD, s, A, all) {
@@ -206,6 +295,6 @@ const Core = (() => {
     if (s.coupons > 4) a.push({ h: `${s.coupons} Coupons sind noch nicht ausgegeben.`, t: 'Im AWESOME Shop bekommst du dafür Bauteile und Teile.' });
     return a;
   }
-  return { PHASES, ST, BELT, rawCost, rate, stock, balance, analyze, goals, route, unlocker, isDone, advice, parts, prog, recipeSet };
+  return { PHASES, ST, BELT, rawCost, rate, stock, balance, analyze, goals, route, openLabs, unlocker, isDone, advice, parts, prog, recipeSet };
 })();
 if (typeof module !== 'undefined') module.exports = Core;

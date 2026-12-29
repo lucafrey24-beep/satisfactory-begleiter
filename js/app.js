@@ -1,10 +1,10 @@
 (async () => {
-  const VERSION = '2.0.0';
+  const VERSION = '2.1.0';
   const $ = s => document.querySelector(s), esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
   const nf = (x, d = 0) => (+x || 0).toLocaleString('de-DE', { maximumFractionDigits: d }), r1 = x => nf(x, Math.abs(x) < 10 ? 2 : 1), pct = p => nf(Math.floor((p || 0) * 100)) + ' %';
   const GD = await (await fetch('js/data.json')).json(), KEY = 'satisfactory-begleiter';
-  const fresh = () => ({ v: 1, at: 0, sum: null, demo: false, main: null, goals: [], tick: {}, plan: { t: [], alt: true, reuse: true, mode: 'mix', clock: 1, built: {} }, names: {}, pur: {}, site: {}, hours: 5, tr: { item: 'IronPlate', rate: 240, min: 6, kind: 'wagon' } });
-  let S = fresh(), A, G, R, cloud = null, open = null, seg = { fabrik: 'jam', strom: 'netz', ziel: 'aufzug' }, q = '', lastView = '';
+  const fresh = () => ({ v: 1, at: 0, sum: null, demo: false, main: null, goals: [], tick: {}, plan: { t: [], alt: true, reuse: true, mode: 'mix', clock: 1, built: {} }, names: {}, pur: {}, site: {}, hours: 5, lab: { mode: 2, set: {} }, tr: { item: 'IronPlate', rate: 240, min: 6, kind: 'wagon' } });
+  let S = fresh(), A, G, R, cloud = null, open = null, seg = { weg: 'weg', fabrik: 'jam', strom: 'netz', ziel: 'aufzug' }, q = '', lastView = '';
   try { const x = JSON.parse(localStorage.getItem(KEY)); if (x?.v === 1) S = { ...S, ...x }; } catch {}
 
   // ---------- Speichern: im Browser, in der Claude-Version zusätzlich geräteübergreifend ----------
@@ -23,7 +23,7 @@
   }
 
   // ---------- Namen und Texte ----------
-  const nm = i => S.names[i] || GD.items[i]?.n || i, rn = r => S.names['R:' + r] || GD.recipes[r]?.n || r, bn = b => S.names['B:' + b] || GD.bld[b]?.n || b;
+  const nm = i => S.names[i] || GD.items[i]?.n || i, sn = m => S.names['S:' + m.id] || m.n, rn = r => S.names['R:' + r] || GD.recipes[r]?.n || r, bn = b => S.names['B:' + b] || GD.bld[b]?.n || b;
   const unit = i => GD.items[i]?.l ? ' m³' : '', mc = n => nf(n) + (n === 1 ? ' Maschine' : ' Maschinen');
   const ICON = { SmelterMk1: 'smelter', FoundryMk1: 'foundry', ConstructorMk1: 'constructor', AssemblerMk1: 'assembler', ManufacturerMk1: 'manufacturer', GeneratorCoal: 'coal', GeneratorFuel: 'fuel', GeneratorNuclear: 'nuclear', WaterPump: 'pump', OilPump: 'pump' };
   const ic = k => `<svg class="ic" aria-hidden="true"><use href="#ic-${ICON[k] || (/^Miner/.test(k) ? 'miner' : /Biomass/.test(k) ? 'biomass' : 'refinery')}"/></svg>`;
@@ -39,19 +39,21 @@
     A = Core.analyze(GD, sum(), S.pur); G = Core.goals(GD, sum(), A);
     const ok = S.main && !Core.isDone(GD, sum(), A, S.main) && (S.main.type === 'eigen' || G.some(g => g.id === S.main.id));
     const g = ok ? S.main : keep(G.find(g => g.type === 'aufzug') || G.find(g => g.type === 'meilenstein') || G[0] || { id: 'own:IronPlate', type: 'eigen', item: 'IronPlate', rate: 60 });
-    S.main = g; R = Core.route(GD, sum(), A, live(g));
+    S.main = g; R = Core.route(GD, sum(), A, live(g), labSel());
   }
+  const labOn = m => S.lab.set[m.id] ?? RESEARCH[m.id].w <= S.lab.mode;
+  const labSel = () => { const o = Core.openLabs(GD, sum()); return { ids: new Set(o.filter(labOn).map(m => m.id)), must: new Set(o.filter(m => S.lab.set[m.id]).map(m => m.id)) }; };
   const live = g => G.find(x => x.id === g.id) || g;
   const progress = g => { const l = live(g); return l.parts ? l.p : g.type === 'eigen' || g.type === 'automatisieren' ? Math.min(1, (A.bal[g.item]?.pm || 0) / (g.rate || 5)) : l.p || 0; };
   const nice = x => x <= 0 ? 5 : x < .5 ? Math.ceil(x * 10) / 10 : Math.ceil(x * 2) / 2;
   const waiting = () => sum().machines.filter(m => m[10] === 1).length;
 
   // ---------- Weg ----------
-  const partRow = p => { const min = p.rate > .01 ? p.left / p.rate : 0; return `<div class="pt"><span>${esc(nm(p.item))}</span><span class="n">${nf(p.need - p.left)} / ${nf(p.need)}</span><div class="track"><i style="width:${(p.need - p.left) / p.need * 100}%"></i></div>${p.left ? `<small>${p.rate > .01 ? `${r1(p.rate)} pro Minute übrig, fertig in ${min > 90 ? nf(min / 60, 1) + ' Std.' : nf(Math.ceil(min)) + ' Min.'}` : p.made ? 'Wird hergestellt, aber komplett weiterverbraucht' : 'Noch keine Produktion'}</small>` : ''}</div>`; };
+  const partRow = p => { const min = p.rate > .01 ? p.left / p.rate : 0; return `<div class="pt"><span>${esc(nm(p.item))}</span><span class="n">${nf(p.need - p.left)} / ${nf(p.need)}</span><div class="track"><i style="width:${(p.need - p.left) / p.need * 100}%"></i></div>${p.left ? `<small>${p.rate > .01 ? `${r1(p.rate)} pro Minute übrig, fertig in ${min > 90 ? nf(min / 60, 1) + ' Std.' : nf(Math.ceil(min)) + ' Min.'}` : p.how === 'get' ? 'Sammeln oder abbauen' : p.how === 'craft' ? 'Einmalig herstellen' : p.made ? 'Wird hergestellt, aber komplett weiterverbraucht' : 'Noch keine Produktion'}</small>` : ''}</div>`; };
   function stepHtml(x, i, first) {
     const on = !!S.tick[x.id], isOpen = !on && (open === x.id || (first && open === null)), left = x.parts?.filter(p => p.left) || [];
-    const h = { auto: () => `${nm(x.item)} ${x.more ? 'ausbauen' : 'automatisieren'}`, ms: () => x.m.n, mam: () => x.m.n, deliver: () => 'Weltraumaufzug beliefern', power: () => 'Stromnetz ausbauen', fix: () => jamHead(x.jam) }[x.k]();
-    const s = { auto: () => x.need ? `${nf(x.need)} Stück nötig${x.with.length ? `, dazu ${x.with.map(nm).join(', ')}` : ''}` : x.with.length ? `Dazu ${x.with.map(nm).join(', ')}` : 'Dauerhaft herstellen', ms: () => (x.m.t ? `Meilenstein, Tier ${x.m.t}` : 'HUB-Ausbau') + (left.length ? '' : ', alles liegt bereit'), mam: () => 'Forschung im MAM' + (left.length ? '' : ', alles liegt bereit'), deliver: () => left.length ? `${left.length} von ${x.parts.length} Projektteilen fehlen` : 'Alles bereit zum Abliefern', power: () => `${nf(A.net.cap)} MW Leistung, ${nf(A.net.max)} MW Volllast`, fix: () => `${mc(x.jam.n)} ${x.jam.n > 1 ? 'warten' : 'wartet'}` }[x.k]();
+    const h = { auto: () => `${nm(x.item)} ${x.more ? 'ausbauen' : 'automatisieren'}`, ms: () => sn(x.m), mam: () => sn(x.m), lab: () => x.now ? 'Sofort forschen' : `Forschen: ${x.tree}`, deliver: () => 'Weltraumaufzug beliefern', power: () => 'Stromnetz ausbauen', fix: () => jamHead(x.jam) }[x.k]();
+    const s = { auto: () => x.need ? `${nf(x.need)} Stück nötig${x.lab ? `, davon ${nf(x.lab)} für Forschung` : ''}${x.with.length ? `, dazu ${x.with.map(nm).join(', ')}` : ''}` : x.with.length ? `Dazu ${x.with.map(nm).join(', ')}` : 'Dauerhaft herstellen', ms: () => (x.m.t ? `Meilenstein, Tier ${x.m.t}` : 'HUB-Ausbau') + (left.length ? '' : ', alles liegt bereit'), mam: () => 'Forschung im MAM' + (left.length ? '' : ', alles liegt bereit'), lab: () => x.list.map(sn).join(', '), deliver: () => left.length ? `${left.length} von ${x.parts.length} Projektteilen fehlen` : 'Alles bereit zum Abliefern', power: () => `${nf(A.net.cap)} MW Leistung, ${nf(A.net.max)} MW Volllast`, fix: () => `${mc(x.jam.n)} ${x.jam.n > 1 ? 'warten' : 'wartet'}` }[x.k]();
     let b = '';
     if (isOpen) {
       if (x.k === 'auto') {
@@ -59,7 +61,8 @@
         b = `${x.need ? `<div class="sec"><span class="m">Fertig in</span><div class="seg ${first ? 'in' : ''}" role="group">${[2, 5, 10, 20].map(v => `<button data-a="hours" data-v="${v}" aria-pressed="${S.hours === v}">${v} Std.</button>`).join('')}</div></div>` : ''}
           ${x.tight.length ? `<div class="sec"><span class="m">Reicht jetzt schon nicht, vorher ausbauen:</span><div class="chips">${x.tight.slice(0, 5).map(i => `<button class="chip y tap" data-a="planItem" data-v="${esc(i)}">${esc(nm(i))}</button>`).join('')}</div></div>` : ''}
           <button class="btn p" data-a="planStep" data-v="${esc(x.id)}">Plan für ${r1(rate)} pro Minute</button>`;
-      } else if (x.parts) b = `<div>${x.parts.map(partRow).join('')}</div>${x.m?.u.length ? `<small>Bringt ${x.m.u.slice(0, 6).map(esc).join(', ')}</small>` : ''}${left.length ? '' : '<p>Alles liegt im Lager oder in deinem Inventar.</p>'}`;
+      } else if (x.k === 'lab') b = `<div class="list bare">${x.list.map(m => `<div class="li"><div><h3>${esc(sn(m))}</h3><small>${esc(RESEARCH[m.id].why)}</small></div></div>`).join('')}</div><div>${x.parts.map(partRow).join('')}</div><button class="btn" data-a="seg" data-v="weg:lab">Forschungsplan ändern</button>`;
+      else if (x.parts) b = `<div>${x.parts.map(partRow).join('')}</div>${x.m?.u.length ? `<small>Bringt ${x.m.u.slice(0, 6).map(esc).join(', ')}</small>` : ''}${left.length ? '' : '<p>Alles liegt im Lager oder in deinem Inventar.</p>'}`;
       else if (x.k === 'power') b = '<a class="btn p" href="#strom">Generatoren rechnen</a>';
       else b = `<p>${esc(jamText(x.jam))}</p><button class="btn p" data-a="planItem" data-v="${esc(x.jam.item)}">Plan für mehr ${esc(nm(x.jam.item))}</button>`;
     }
@@ -79,9 +82,26 @@
         <div><button class="btn l" data-a="goalSheet">Anderes Ziel</button></div></div>
       <button class="tile mint tap" data-a="goalSheet"><b>${pct(progress(S.main)).replace(' %', '<small style="font-size:.5em"> %</small>')}</b><span>vom Ziel geschafft</span></button>
       <a class="tile t2 tap" href="#${w ? 'fabrik' : 'strom'}" style="text-decoration:none;color:#fff">${w ? `<b>${nf(w)}</b><span>${w > 1 ? 'Maschinen warten' : 'Maschine wartet'} auf Material</span>` : `<b>${nf(res)}</b><span>MW Reserve</span>`}</a></section>
-    <div class="two"><section class="sec"><div class="row sp"><h2>Dein Weg</h2><span class="m n">${nf(R.filter(x => S.tick[x.id]).length)} von ${nf(R.length)}</span></div>
+    <div class="seg" role="group" aria-label="Ansicht">${[['weg', 'Dein Weg'], ['lab', 'Forschungsplan']].map(([k, l]) => `<button data-a="seg" data-v="weg:${k}" aria-pressed="${seg.weg === k}">${l}</button>`).join('')}</div>
+    ${seg.weg === 'lab' ? vLab() : `<div class="two"><section class="sec"><div class="row sp"><h2>Schritte</h2><span class="m n">${nf(R.filter(x => S.tick[x.id]).length)} von ${nf(R.length)}</span></div>
       ${R.length ? `<ol class="way">${R.map((x, i) => stepHtml(x, i, i === fi)).join('')}</ol>` : '<div class="card"><p>Dieses Ziel ist erreicht. Wähl ein neues.</p></div>'}</section>
-      ${hints.length ? `<section class="sec"><h2>Nebenbei</h2><div class="list">${hints.slice(0, 6).map(([v, h, t, c]) => `<${v ? `a href="#${v}"` : 'div'} class="li" style="text-decoration:none;color:inherit"><div><h3>${esc(h)}</h3><small class="${c}">${esc(t)}</small></div></${v ? 'a' : 'div'}>`).join('')}</div></section>` : ''}</div>`;
+      ${hints.length ? `<section class="sec"><h2>Nebenbei</h2><div class="list">${hints.slice(0, 6).map(([v, h, t, c]) => `<${v ? `a href="#${v}"` : 'div'} class="li" style="text-decoration:none;color:inherit"><div><h3>${esc(h)}</h3><small class="${c}">${esc(t)}</small></div></${v ? 'a' : 'div'}>`).join('')}</div></section>` : ''}</div>`}`;
+  }
+
+  // ---------- Forschungsplan ----------
+  const stepName = x => ({ auto: () => `${nm(x.item)} automatisieren`, ms: () => sn(x.m), mam: () => sn(x.m) })[x.k]?.() || '';
+  function vLab() {
+    const L = R.filter(x => x.k === 'lab'), later = R.later || [], open = Core.openLabs(GD, sum()), inPlan = new Set([...L.flatMap(x => x.list), ...later.map(l => l.m), ...R.filter(x => x.k === 'mam').map(x => x.m)].map(m => m.id)), rest = open.filter(m => !inPlan.has(m.id)).sort((a, b) => RESEARCH[a.id].w - RESEARCH[b.id].w), ex = R.extra || {}, n = L.reduce((a, x) => a + x.list.length, 0);
+    const row = (m, on, note = '') => `<label class="li sw"><div><h3>${esc(sn(m))}</h3><small>${esc(RESEARCH[m.id].why)}</small><small>${Object.entries(m.c).map(([i, v]) => `${nf(v)} ${esc(nm(i))}`).join(', ')}</small>${note ? `<small class="w">${esc(note)}</small>` : ''}</div><input type="checkbox" data-a="lab" data-v="${esc(m.id)}"${on ? ' checked' : ''} aria-label="${esc(sn(m))} einplanen"></label>`;
+    const why = l => l.miss.length ? `Wartet auf ${l.miss.map(nm).join(', ')}` : l.wait.length ? `Erst nach ${l.wait.map(sn).join(', ')}` : `Kostet jetzt rund ${nf(l.h, 1)} Maschinenstunden Einzelfertigung. Lohnt sich, sobald die Teile automatisch laufen.`;
+    const box = (k, h, o, note) => Object.keys(o || {}).length ? `<details id="ex-${k}"><summary class="sum"><span>${h}</span><span class="m n">${nf(Object.keys(o).length)} ${Object.keys(o).length === 1 ? 'Teil' : 'Teile'}</span></summary><small>${note}</small>${Object.entries(o).sort((a, b) => b[1] - a[1]).map(([i, v]) => `<div class="bal"><span>${esc(nm(i))}</span><span class="n">${nf(Math.ceil(v))}${unit(i)}</span></div>`).join('')}</details>` : '';
+    const blocks = []; for (const x of L) { const b = blocks.at(-1); if (b && !x.now && !b.now && b.after === x.after) b.g.push(x); else blocks.push({ now: x.now, after: x.after, g: [x] }); }
+    const line = blocks.map(b => `<li class="st"><i class="d gate"></i><div><h3 class="when">${b.now ? 'Sofort, alles liegt bereit' : b.after ? `Nach „${esc(stepName(b.after))}“` : 'Vor dem Abliefern'}</h3>${b.g.map(x => `${x.tree ? `<p class="m tree">${esc(x.tree)}</p>` : ''}<div class="list">${x.list.map(m => row(m, true)).join('')}</div>`).join('')}</div></li>`).join('');
+    return `<div class="two rev"><div><section class="sec"><div class="row sp"><h2>Wann du was erforschst</h2><span class="m n">${nf(n)} eingeplant</span></div>${line ? `<ol class="way plan">${line}</ol>` : `<div class="card"><p>${open.length ? 'Für dieses Ziel ist nichts eingeplant. Wähl einen anderen Umfang oder schalte unten einzelne Forschungen ein.' : 'Du hast alles erforscht.'}</p></div>`}</section>
+      ${later.length ? `<section class="sec"><h2>Später</h2><div class="list">${later.map(l => row(l.m, true, why(l))).join('')}</div></section>` : ''}
+      ${rest.length ? `<details class="card" id="labrest"><summary style="cursor:pointer;min-height:28px;font-weight:500">Nicht eingeplant (${nf(rest.length)})</summary><div class="list bare">${rest.map(m => row(m, false)).join('')}</div></details>` : ''}</div>
+    <div><section class="sec"><h2>Umfang</h2><div class="seg" role="group" aria-label="Umfang der Forschung">${[[0, 'Keine'], [1, 'Wichtig'], [2, 'Empfohlen'], [3, 'Alles']].map(([v, l]) => `<button data-a="labMode" data-v="${v}" aria-pressed="${S.lab.mode === v && !Object.keys(S.lab.set).length}">${l}</button>`).join('')}</div></section>
+      ${n ? `<section class="sec"><h2>Kommt oben drauf</h2><div class="card exs"><p class="m">So viel fehlt dir für die Forschung noch. Dein Lager ist abgezogen, die Mengen stecken schon in den Schritten.</p>${box('make', 'Aus der Produktion', ex.make, 'Läuft schon oder kommt als Schritt') + box('craft', 'Einmalig herstellen', ex.craft, 'Mit einer kurzen Einzelfertigung, vieles auch an der Werkbank') + box('get', 'Sammeln oder abbauen', ex.get, 'Kleine Mengen von Erkundungen mitbringen, für große lohnt ein Miner') || '<p>Nichts, alles liegt bereit.</p>'}${box('raw', 'Alles in Rohstoffen', ex.raw, 'Dieselben Mengen, bis zum Erz zurückgerechnet')}</div></section>` : ''}<p class="m">Eine Forschung dauert nur 3 Sekunden, es zählt also allein das Material. Eine Festplatten-Analyse belegt den MAM dagegen 10 Minuten: Forsch vorher. Zeigt der MAM einen Knoten noch gesperrt, erforsche zuerst den darüber.</p></div></div>`;
   }
 
   // ---------- Planer ----------
@@ -220,6 +240,8 @@
     seg(v) { const [a, b] = v.split(':'); seg[a] = b; render(); },
     pick(v) { pickFor = v; sheet('Teil wählen', `<input type="search" id="pq" placeholder="Name eingeben" aria-label="Teil suchen"><div class="list" id="pl">${pickList()}</div>`); if (matchMedia('(hover:hover)').matches) $('#pq').focus(); },
     picked(i) { close(); if (pickFor === 'own') { S.main = { id: 'own:' + i, type: 'eigen', item: i, rate: 10, title: '' }; open = null; save(); calc(); go('weg'); sheetRate(); return; } if (pickFor === 'tr') S.tr.item = i; else if (pickFor === 'new') { S.plan.t.push([i, 10]); S.plan.built = {}; } else { S.plan.t[+pickFor][0] = i; S.plan.built = {}; } save(); render(); },
+    lab(v, el) { const o = JSON.stringify(S.lab), on = el.checked; S.lab.set[v] = on; save(); calc(); redraw(); const m = GD.mam.find(m => m.id === v), still = !on && [...R.flatMap(x => x.list || []), ...(R.later || []).map(l => l.m)].some(x => x.id === v); toast(still ? `${sn(m)} bleibt drin, eine andere Forschung braucht es.` : `${sn(m)} ${on ? 'eingeplant' : 'entfernt'}.`, () => { S.lab = JSON.parse(o); save(); calc(); render(); }); },
+    labMode(v) { S.lab = { mode: +v, set: {} }; save(); calc(); render(); },
     tdel(v) { const o = [...S.plan.t]; S.plan.t.splice(+v, 1); save(); render(); toast('Teil entfernt.', () => { S.plan.t = o; save(); render(); }); },
     mode(v) { S.plan.mode = v; save(); redraw(); }, clock(v) { S.plan.clock = +v; save(); redraw(); }, kind(v) { S.tr.kind = v; save(); render(); },
     built(v, el) { S.plan.built[v] = el.checked; if (el.checked) el.classList.add('puls'); el.closest('.bp').classList.toggle('tick', el.checked); save(); },
@@ -234,7 +256,7 @@
     undo() { $('#toast').hidden = true; undo?.(); undo = null; },
     ownRate(v) { S.main.rate = Math.max(.1, +$('#ownr').value || 10); save(); calc(); close(); render(); }
   };
-  const redraw = () => { const o = $('details')?.open; render(); if (o) $('details').open = true; };
+  const redraw = () => { const k = (d, i) => d.id || i, o = [...document.querySelectorAll('#main details')].map((d, i) => d.open && k(d, i)); render(); document.querySelectorAll('#main details').forEach((d, i) => { if (o.includes(k(d, i))) d.open = true; }); };
   const sheetRate = () => setTimeout(() => sheet('Wie viel pro Minute?', `<h3>${esc(nm(S.main.item))}</h3>${stepper('ownr', S.main.rate, .1, 5)}<button class="btn p" data-a="ownRate">Ziel setzen</button>`), 200);
   const bump = (b, d) => { const el = document.getElementById(b.dataset.v); if (el) el.value = Math.max(+el.min || 0, Math.round((+el.value + d * +b.dataset.st) * 1000) / 1000); };
   let hold; // gedrückt halten lässt den Wert immer schneller laufen
@@ -282,7 +304,7 @@
   async function lang(f) {
     try {
       const b = await f.arrayBuffer(), u = new Uint8Array(b), t = new TextDecoder(u[0] === 255 && u[1] === 254 ? 'utf-16le' : 'utf-8').decode(b), N = {}, sh = c => c.replace(/^(Desc_|Recipe_|Build_|BP_)/, '').replace(/_C$/, '');
-      for (const g of JSON.parse(t.replace(/^\uFEFF/, ''))) for (const c of g.Classes || []) { const n = c.mDisplayName, k = sh(c.ClassName || ''); if (!n) continue; if (/^Recipe_/.test(c.ClassName)) { if (GD.recipes[k]) N['R:' + k] = n.replace(/^Alternativ\w*:\s*/, ''); } else if (/^Build_/.test(c.ClassName)) { if (GD.bld[k]) N['B:' + k] = n; } else if (GD.items[k]) N[k] = n; }
+      for (const g of JSON.parse(t.replace(/^\uFEFF/, ''))) for (const c of g.Classes || []) { const n = c.mDisplayName, k = sh(c.ClassName || ''); if (!n) continue; if (/^Recipe_/.test(c.ClassName)) { if (GD.recipes[k]) N['R:' + k] = n.replace(/^Alternativ\w*:\s*/, ''); } else if (/^Build_/.test(c.ClassName)) { if (GD.bld[k]) N['B:' + k] = n; } else if (/^(Research|Schematic)_/.test(c.ClassName)) { const id = k.replace(/^Schematic_/, ''); if (GD.ms.some(m => m.id === id) || GD.mam.some(m => m.id === id)) N['S:' + id] = n; } else if (GD.items[k]) N[k] = n; }
       if (!Object.keys(N).length) throw 0; S.names = N; save(); close(); calc(); render(); toast('Deutsche Namen sind aktiv.');
     } catch { const m = $('#langmsg'); if (m) m.textContent = 'Das ist keine passende Sprachdatei. Sie heißt de-DE.json.'; }
   }

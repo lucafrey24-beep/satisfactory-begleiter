@@ -17,6 +17,8 @@ for c in sorted(used):
     if i['energyValue']: o['e'] = i['energyValue']
     if c in d['resources']: o['raw'] = 1
     out['items'][sh(c)] = o
+for c, n in {'Desc_HardDrive_C': 'Hard Drive', 'BP_EquipmentDescriptorObjectScanner_C': 'Object Scanner'}.items():
+    if c in used: out['items'].setdefault(sh(c), {'n': n, 's': 1})
 for r in auto:
     m = r['producedIn'][0]
     mw = (r['minPower'] + r['maxPower']) / 2 if r['isVariablePower'] else B[m]['metadata']['powerConsumption']

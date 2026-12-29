@@ -20,4 +20,15 @@ assert(at('ms:3-4') >= 0 && at('ms:3-4') < at('auto:SpaceElevatorPart_2'), 'Stah
 assert(at('ms:4-1') >= 0 && at('ms:4-1') < at('auto:SpaceElevatorPart_3'), 'Tier 4 vor Automated Wiring');
 assert.strictEqual(new Set(W.map(x => x.id)).size, W.length, 'kein Schritt doppelt');
 for (const g of G) assert(C.route(GD, demo, A, g).length, 'Weg für ' + g.id);
+// Forschungsplan
+const RES = require(D + 'research.js'), labs = new Set(C.openLabs(GD, demo).map(m => m.id)), P = C.route(GD, demo, A, G.find(g => g.id === 'phase:2'), { ids: labs, must: new Set() });
+assert(GD.mam.every(m => RES[m.id]) && Object.keys(RES).every(id => GD.mam.some(m => m.id === id)), 'jede Forschung ist eingeordnet');
+const seen = new Set(demo.schem), booked = [];
+for (const x of P) for (const m of x.list || (x.m ? [x.m] : [])) { if (RES[m.id]) { assert(RES[m.id].n.every(g => g.some(y => seen.has(y))), 'Voraussetzung vor ' + m.id); booked.push(m.id); } seen.add(m.id); }
+assert(booked.length > 20 && new Set(booked).size === booked.length, 'keine Forschung doppelt');
+assert.strictEqual(P.at(-1).k, 'deliver');
+const used = {}; for (const x of P) for (const p of x.parts || []) used[p.item] = (used[p.item] || 0) + p.have;
+for (const i in used) assert(used[i] <= (A.have[i] || 0), 'Lager wird nur einmal verteilt: ' + i);
+for (const x of P) if (x.k === 'auto' && x.lab) assert(x.need >= x.lab);
+assert(C.route(GD, demo, A, G.find(g => g.id === 'phase:2')).every(x => x.k !== 'lab'), 'ohne Auswahl keine Forschung');
 console.log('Auswertung: alle Tests bestanden');
